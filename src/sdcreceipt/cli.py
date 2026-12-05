@@ -45,6 +45,8 @@ from sdcreceipt.issue import (
     open_without_redirects,
     SettleRejected,
     check_endpoint,
+    check_idempotency_key,
+    new_idempotency_key,
     payload_current_state,
     settle,
     split_response,
@@ -432,6 +434,15 @@ def cmd_settle(args) -> int:
             if value:
                 parties.append(value)
 
+    # One key per invocation, reused by every retry inside settle(). Given with
+    # --idempotency-key, a rerun of the same command returns the first response.
+    try:
+        idempotency_key = (
+            check_idempotency_key(args.idempotency_key) if args.idempotency_key else new_idempotency_key()
+        )
+    except SettleError as exc:
+        raise SystemExit(f"error: {exc}")
+
     try:
         receipt = settle(
             payload,
@@ -442,6 +453,7 @@ def cmd_settle(args) -> int:
             condition=condition,
             parties=parties,
             previous_receipt_id=args.previous or "",
+            idempotency_key=idempotency_key,
         )
     except SettleRejected as exc:
         # ★ The whole reason the issuer returns this shape. Printing the status
@@ -575,6 +587,12 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--condition-file", dest="condition_file", help="the condition, from a file")
     p.add_argument("--party", action="append", help="a party key_id; give it twice or more")
     p.add_argument("--previous", help="receipt_id to chain onto")
+    p.add_argument(
+        "--idempotency-key",
+        dest="idempotency_key",
+        help="sent as Idempotency-Key; a repeated request with the same key returns the first "
+        "response (default: a new key for this run)",
+    )
     p.add_argument("--out", help="write the Receipt here instead of stdout")
     p.add_argument(
         "--response",
