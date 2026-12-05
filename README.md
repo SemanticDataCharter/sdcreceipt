@@ -57,6 +57,14 @@ This model's workflow:
 It exits 2 there, and 1 on a real failure, so a script can tell "ask again
 differently" from "something is broken".
 
+Settle accepts an Idempotency-Key header; a repeated request with the same key
+returns the first response. `settle` sends one key per run and reuses it, with the
+same request bytes, on every retry after a timeout, a dropped connection or a 5xx,
+and while the issuer reports the first attempt still running. Give your own with
+`--idempotency-key KEY` (1 to 255 printable ASCII characters) and run the same
+command again with it to get the first response; when the retries run out, the
+error names the key to run again with.
+
 `verify` exits 0 only if every check passed, so it composes in a shell without
 anyone parsing output.
 
@@ -115,7 +123,9 @@ oversight (see also [SECURITY.md](SECURITY.md)):
   arbitrary host is the combination worth refusing.
 
 `settle` is available when the server is started with `--endpoint` and a token,
-and it is the only tool that reaches the network. The endpoint is fixed at
+and it is the only tool that reaches the network. It takes an optional
+`idempotency_key` and returns the key it used, so an agent that retries the whole
+call passes that key back and gets the same settlement. The endpoint is fixed at
 start-up exactly like the key, so a caller can never redirect where a payload
 goes. **No tool takes a URL**, and that is the invariant to keep if this ever
 grows another one.
