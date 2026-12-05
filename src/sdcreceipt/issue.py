@@ -25,9 +25,21 @@ that through instead of flattening it to a status code.
 from __future__ import annotations
 
 import json
+import time
+import uuid
 from typing import Any
 
 DEFAULT_ENDPOINT = "https://sdcstudio.axius-sdc.com/api/v1/vsl/settle"
+
+#: The header settle accepts; a repeated request with the same key returns the first response.
+IDEMPOTENCY_HEADER = "Idempotency-Key"
+IDEMPOTENCY_KEY_MAX = 255
+#: Retries after a timeout, a dropped connection or a 5xx, with the same key and the same bytes.
+RETRIES = 3
+_BACKOFF_SECONDS = (1, 2, 4)
+#: The longest single wait a Retry-After may ask for.
+_RETRY_AFTER_CAP = 30
+_sleep = time.sleep
 
 #: Fields the issuer requires, in the order a person is asked for them.
 REQUIRED = ("current_state", "target_state", "condition", "parties")
@@ -35,6 +47,31 @@ REQUIRED = ("current_state", "target_state", "condition", "parties")
 
 class SettleError(Exception):
     """Issuing failed for a reason that is not a governance rejection."""
+
+    def __init__(self, message: str, *, code: str = ""):
+        super().__init__(message)
+        #: The issuer's error code when it sent one (e.g. ``idempotency_key_reused``), else "".
+        self.code = code
+
+
+def new_idempotency_key() -> str:
+    """A fresh key for one settle call: a random UUID."""
+    return str(uuid.uuid4())
+
+
+def check_idempotency_key(key: str) -> str:
+    """
+    The key as the issuer will read it: trimmed, 1 to 255 printable ASCII characters.
+
+    Checked before the request so a bad key is named here rather than spent on a round trip.
+    """
+    trimmed = key.strip()
+    if not trimmed or len(trimmed) > IDEMPOTENCY_KEY_MAX or not all(" " <= c <= "~" for c in trimmed):
+        raise SettleError(
+            f"The idempotency key must be 1 to {IDEMPOTENCY_KEY_MAX} printable ASCII characters.",
+            code="idempotency_key_invalid",
+        )
+    return trimmed
 
 
 def split_response(response: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -148,7 +185,7 @@ class SettleRejected(SettleError):
     """
 
     def __init__(self, body: dict[str, Any]):
-        super().__init__(body.get("error", "The issuer rejected the transition."))
+        super().__init__(body.get("error", "The issuer rejected the transition."), code=body.get("code") or "")
         self.body = body
         self.current_state = body.get("current_state", "")
         self.allowed = body.get("allowed_transitions") or []
@@ -189,6 +226,7 @@ def settle(
     parties: list[str],
     previous_receipt_id: str = "",
     timeout: int = 60,
+    idempotency_key: str = "",
 ) -> dict[str, Any]:
     """
     Ask a VSL issuer to validate, govern, attest and sign one exchange.
@@ -203,10 +241,21 @@ def settle(
             stored, so it may hold terms neither party wants published.
         parties: At least two `key_id` URIs, each controlled by its party.
         previous_receipt_id: Chain this settlement onto an earlier one.
+        timeout: Seconds to wait for each attempt.
+        idempotency_key: Sent as the ``Idempotency-Key`` header. A repeated
+            request with the same key returns the first response, so a caller
+            that retries the whole call passes the same key again. When empty,
+            one is generated for this call.
+
+    ★ Every retry inside this call (a timeout, a dropped connection, a 5xx, a
+    409 while the first attempt is still running) resends the same key and the
+    same bytes. A new key, or a body serialized again, would be a different
+    request to the issuer.
 
     Raises:
         SettleRejected: The transition was refused, with what would work.
-        SettleError: Anything else, including transport failures.
+        SettleError: Anything else, including transport failures. ``code``
+            carries the issuer's error code when it sent one.
     """
     if len(set(parties)) < 2:
         # Caught here rather than after a round trip, and stated as the reason
@@ -218,6 +267,7 @@ def settle(
         )
 
     endpoint = check_endpoint(endpoint)
+    key = check_idempotency_key(idempotency_key) if idempotency_key else new_idempotency_key()
 
     body = {
         "payload": payload,
@@ -228,43 +278,90 @@ def settle(
     }
     if previous_receipt_id:
         body["previous_receipt_id"] = previous_receipt_id
+    data = json.dumps(body).encode("utf-8")
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Token {token}",
+        IDEMPOTENCY_HEADER: key,
+    }
 
     import urllib.error
     import urllib.request
 
-    request = urllib.request.Request(
-        endpoint,
-        data=json.dumps(body).encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": f"Token {token}",
-        },
-        method="POST",
-    )
-
-    try:
-        with open_without_redirects(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as exc:
-        raw = exc.read().decode("utf-8", errors="replace")
+    failures = 0
+    waited = 0.0
+    while True:
+        request = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
         try:
-            parsed = json.loads(raw)
-        except json.JSONDecodeError:
-            raise SettleError(f"{exc.code} from {endpoint}: {raw[:400]}") from exc
+            with open_without_redirects(request, timeout=timeout) as response:
+                return json.loads(response.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            raw = exc.read().decode("utf-8", errors="replace")
+            try:
+                parsed = json.loads(raw)
+            except json.JSONDecodeError:
+                parsed = None
+            if not isinstance(parsed, dict):
+                parsed = None
+            code = (parsed or {}).get("code") or ""
 
-        if exc.code == 422 and "allowed_transitions" in parsed:
-            raise SettleRejected(parsed) from exc
-        if exc.code == 401:
+            if exc.code == 409 and code == "idempotency_in_progress":
+                # The first attempt is still running at the issuer; waiting and
+                # asking again with the same key returns its response.
+                pause = _retry_after(exc.headers.get("Retry-After"), 5)
+                if waited + pause <= max(timeout, 30):
+                    waited += pause
+                    _sleep(pause)
+                    continue
+                raise SettleError(
+                    f"{endpoint} is still working on this request. Run it again with "
+                    f"the same idempotency key ({key}) to get its response.",
+                    code=code,
+                ) from exc
+            if exc.code >= 500 and failures < RETRIES:
+                _sleep(_retry_after(exc.headers.get("Retry-After"), _BACKOFF_SECONDS[failures]))
+                failures += 1
+                continue
+
+            if parsed is None:
+                message = f"{exc.code} from {endpoint}: {raw[:400]}"
+                if exc.code >= 500:
+                    message += f" Run it again with the same idempotency key ({key}) to get the first response."
+                raise SettleError(message) from exc
+            if exc.code == 422 and "allowed_transitions" in parsed:
+                raise SettleRejected(parsed) from exc
+            if exc.code == 401:
+                raise SettleError(
+                    f"{endpoint} rejected the token. Issuing is the one verb here "
+                    "that needs an account; everything else works without one."
+                ) from exc
+            if exc.code == 402:
+                raise SettleError(
+                    f"Insufficient balance at {endpoint}: {parsed.get('error', raw[:200])}",
+                    code=code,
+                ) from exc
+            message = f"{exc.code} from {endpoint}: {parsed.get('error', raw[:400])}"
+            if exc.code >= 500:
+                message += f" Run it again with the same idempotency key ({key}) to get the first response."
+            raise SettleError(message, code=code) from exc
+        except SettleError:
+            raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as exc:
+            if failures < RETRIES:
+                _sleep(_BACKOFF_SECONDS[failures])
+                failures += 1
+                continue
+            reason = getattr(exc, "reason", exc)
             raise SettleError(
-                f"{endpoint} rejected the token. Issuing is the one verb here "
-                "that needs an account; everything else works without one."
+                f"Could not reach {endpoint}: {reason}. Run it again with the same "
+                f"idempotency key ({key}) to get the first response."
             ) from exc
-        if exc.code == 402:
-            raise SettleError(
-                f"Insufficient balance at {endpoint}: {parsed.get('error', raw[:200])}"
-            ) from exc
-        raise SettleError(
-            f"{exc.code} from {endpoint}: {parsed.get('error', raw[:400])}"
-        ) from exc
-    except urllib.error.URLError as exc:
-        raise SettleError(f"Could not reach {endpoint}: {exc.reason}") from exc
+
+
+def _retry_after(value: str | None, default: float) -> float:
+    """Seconds a Retry-After header asks for (the delta form), capped; ``default`` when absent or unreadable."""
+    try:
+        seconds = float(value) if value is not None else default
+    except ValueError:
+        seconds = default
+    return min(max(seconds, 0.0), _RETRY_AFTER_CAP)

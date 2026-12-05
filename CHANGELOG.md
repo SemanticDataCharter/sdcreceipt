@@ -6,6 +6,15 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+### Added
+- Settle accepts an Idempotency-Key header; a repeated request with the same key returns the first response.
+  `settle()` takes `idempotency_key` and generates one per call when it is empty. Every retry inside the call
+  (a timeout, a dropped connection, a 5xx, a 409 while the first attempt is still running, honouring
+  `Retry-After`) resends the same key and the same request bytes.
+- `sdcreceipt settle --idempotency-key KEY`; a new key per run when omitted.
+- MCP `settle`: optional `idempotency_key`; the result carries the key used.
+- `SettleError.code`: the issuer's error code when it sent one (for example `idempotency_key_reused`).
+
 ## [4.5.0] - 2026-11-17
 
 `condition`: the Settlement Condition projection, so that every party, the issuer and the holder derive the same

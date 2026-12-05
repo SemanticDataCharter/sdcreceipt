@@ -60,7 +60,14 @@ from typing import Any
 
 from sdcreceipt import __version__
 from sdcreceipt.party import KeySet, PartyError, load_key_set, load_private_key, sign_trigger
-from sdcreceipt.issue import SettleError, SettleRejected, settle as _settle, split_response
+from sdcreceipt.issue import (
+    SettleError,
+    SettleRejected,
+    check_idempotency_key,
+    new_idempotency_key,
+    settle as _settle,
+    split_response,
+)
 from sdcreceipt.verify import CHAIN_CEILING, verify, verify_chain
 
 JSONRPC_VERSION = "2.0"
@@ -208,6 +215,16 @@ TOOLS = [
                 "previous_receipt_id": {
                     "type": "string",
                     "description": "Optional. Chain onto an earlier settlement.",
+                },
+                "idempotency_key": {
+                    "type": "string",
+                    "description": (
+                        "Optional, 1 to 255 printable ASCII characters. Sent as the "
+                        "Idempotency-Key header: a repeated request with the same key "
+                        "returns the first response. Supply your own so a retry of "
+                        "this call can reuse it; generated when omitted, and returned "
+                        "in the result and in any error after the retries run out."
+                    ),
                 },
             },
             "required": ["payload", "current_state", "target_state", "condition", "parties"],
@@ -391,6 +408,10 @@ def _handle_settle(args: dict[str, Any]) -> Any:
         raise SettleError("`condition` must be a JSON object.")
     if not isinstance(args.get("parties"), list):
         raise SettleError("`parties` must be an array of key_id strings.")
+    supplied = args.get("idempotency_key")
+    if supplied is not None and not isinstance(supplied, str):
+        raise SettleError("`idempotency_key` must be a string.")
+    key = check_idempotency_key(supplied) if supplied else new_idempotency_key()
 
     try:
         receipt = _settle(
@@ -402,6 +423,7 @@ def _handle_settle(args: dict[str, Any]) -> Any:
             condition=args["condition"],
             parties=list(args["parties"]),
             previous_receipt_id=args.get("previous_receipt_id", ""),
+            idempotency_key=key,
         )
     except SettleRejected as exc:
         # ★ Returned as a result rather than raised. This is the recoverable
@@ -412,6 +434,7 @@ def _handle_settle(args: dict[str, Any]) -> Any:
             "settled": False,
             "rejected": True,
             "error": str(exc),
+            "idempotency_key": key,
             "current_state": exc.current_state,
             "allowed_transitions": exc.allowed,
             "workflow": exc.workflow,
@@ -427,6 +450,7 @@ def _handle_settle(args: dict[str, Any]) -> Any:
     governance = meta.get("governance") or {}
     result = {
         "settled": True,
+        "idempotency_key": key,
         "receipt": receipt,
         "decision": governance.get("decision") or (receipt.get("governance") or {}).get("decision"),
         "settleable": governance.get("settleable"),
