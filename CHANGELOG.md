@@ -6,6 +6,11 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+## [4.6.0] - 2026-12-05
+
+Settle accepts an Idempotency-Key header. No Receipt, trigger or key-document format change; `verify` is unchanged.
+Release tags are signed from this release on.
+
 ### Added
 - Settle accepts an Idempotency-Key header; a repeated request with the same key returns the first response.
   `settle()` takes `idempotency_key` and generates one per call when it is empty. Every retry inside the call
