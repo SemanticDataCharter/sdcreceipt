@@ -4,7 +4,7 @@
     {
       "key_id": "sdcstudio-signing-key-v1",
       "alg": "ES256",
-      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEOeiniuYtqks1t6tPwHLrNlBgxAjJ\nt3hYykAJxPYUsVymoUfbM0irM2zNGjRaAEczifg0J3VKvOPYDtmVY9nihQ==\n-----END PUBLIC KEY-----\n",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEzq2t0U56OZkpwLXxDthZxeq89d6I\nyofqCPlQ1UGRURxpi7ZGMHEhfnPiC9jpZY8Fduc1D1HK6L5JhK5iOHG/ow==\n-----END PUBLIC KEY-----\n",
       "status": "active"
     }
   ]

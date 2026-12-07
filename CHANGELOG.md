@@ -48,6 +48,9 @@ No Receipt, trigger or key-document format change.
   instructions. Ids, hashes, states and check names stay in place. `receipt`, `trigger`, `projection` and
   `canonical` are returned whole, since they are signed or hashed as they are, and the notice names them. A tool
   error's message is JSON-quoted and followed by the same notice.
+- Conformance kit 1.4, copied from the issuer's build: five more refused Settlement Condition cases
+  (`mixed-content`, `foreign-namespace-value`, `value-twice`, `element-inside-value`, `value-beside-members`).
+  The kit is rebuilt, so every vector file changes; the suite runs all 15 condition cases.
 - Release workflow: no token permissions by default, each job granted only what it uses. Dependabot waits seven
   days before proposing a new release.
 

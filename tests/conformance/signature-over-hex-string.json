@@ -43,12 +43,12 @@
     "triggers": [
       {
         "key_id": "https://vendor.example/.well-known/vsl-key.json",
-        "signature": "sY0Rt8LOeYeQphAxGVmb9s-k0CIrn7kXKmbEylBG-FAHAkllLrNqgrf3WBySXCWi6rjCO1dAIczfDwql43LF7g",
+        "signature": "xgM9_wymYD2xEnNrKhhArAafAv3bU23daW1cOYzkRYaABYAk9xqcGPE_8tO_6pGu-ePmujLGT3-9sFxYGONfCw",
         "timestamp": "2026-08-30T15:03:12Z"
       },
       {
         "key_id": "did:web:partner.example",
-        "signature": "XPNltHLIcq5oYrzOXe4YbVYXBIrssau-Uuqtwo-cQkSTImsCtqe3ulyeeNWk1-7y4p5Joo8VYa3CcoNVcdScBA",
+        "signature": "aPMnxNseasDzDGmEl4jCGQx4BzZ9OReVQ6ipUySpLRP24xr6y2wrbvLbCQQiww_SVS3DhgoJ_U3cRqkX_aASBQ",
         "timestamp": "2026-08-30T16:41:55Z"
       }
     ]
@@ -59,7 +59,7 @@
     {
       "key_id": "sdcstudio-signing-key-v1",
       "alg": "ES256",
-      "sig": "nwvWfxHg8_kTi9aORsa7sJ91DnlO1EnG1wxY3fdcRhLInct-_Fcb5NExm7Um1NpVfphsdu_MeHPXhIOYvPEn4Q"
+      "sig": "eKcPOQc8God3Wt23t_35qSgrNt6ET-gC9iOnC9IWAMGpLG55fuKFYajc4GtrwFhuRIV-Wca8PvmbVqNWkDj5dg"
     }
   ]
 }
