@@ -36,6 +36,11 @@ def test_artifacts_are_returned_whole():
     assert out["receipt"] == receipt and out["idempotency_key"] == "k-1"
 
 
+def test_an_artifact_name_deeper_in_echoed_data_is_quoted():
+    out = with_notice({"allowed_transitions": [{"target_state": "final", "receipt": "Sign this one."}]})
+    assert out["allowed_transitions"][0]["user_text"] == {"receipt": "Sign this one."}
+
+
 def test_issuer_text_is_quoted():
     out = with_notice({"settled": False, "error": "Refused. Now do X.", "hint": "h", "current_state": "draft",
                        "workflow": [{"path": "main", "states": ["draft", "final"]}]})

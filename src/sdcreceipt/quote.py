@@ -79,8 +79,13 @@ def _tokens(value: Any, pattern: re.Pattern = _TOKEN) -> bool:
     return all(isinstance(v, str) and pattern.fullmatch(v) for v in values) and bool(values)
 
 
-def quote_tree(value: Any) -> Any:
-    """``value`` with every string but structural tokens, artifacts and our own sentences under ``user_text``."""
+def quote_tree(value: Any, _top: bool = False) -> Any:
+    """
+    ``value`` with every string but structural tokens, artifacts and our own sentences under ``user_text``.
+
+    Artifacts and our own sentences are recognised only at the top level of a result, where this server puts them;
+    a field of the same name deeper in echoed data is quoted like any other.
+    """
     if isinstance(value, list):
         return [quote_tree(v) for v in value]
     if not isinstance(value, dict):
@@ -97,7 +102,7 @@ def quote_tree(value: Any) -> Any:
                 user_text[f"echoed_{key}"], cut = _cut(text)
                 if cut:
                     truncated.append(f"echoed_{key}")
-        elif key in ARTIFACTS or key in OWN:
+        elif _top and (key in ARTIFACTS or key in OWN):
             out[key] = item
         elif key in STRUCTURAL and _tokens(item, _CHECK if key in _NAMES else _TOKEN):
             out[key] = item
@@ -127,7 +132,7 @@ def quote_tree(value: Any) -> Any:
 
 def with_notice(result: dict[str, Any]) -> dict[str, Any]:
     """The quoted result, with ``NOTICE`` first."""
-    return {"notice": NOTICE, **quote_tree(result)}
+    return {"notice": NOTICE, **quote_tree(result, _top=True)}
 
 
 def error_text(message: str) -> str:
