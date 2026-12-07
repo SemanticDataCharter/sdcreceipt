@@ -6,7 +6,8 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
-Stricter reading of key documents, MCP messages and Settlement Condition records; bounded settle retries.
+Stricter reading of key documents, MCP messages and Settlement Condition records; bounded settle retries;
+MCP results quote text from the arguments and the issuer.
 No Receipt, trigger or key-document format change.
 
 ### Changed
@@ -26,6 +27,12 @@ No Receipt, trigger or key-document format change.
   and DOCTYPE and entity declarations are refused by the XML parser as well as before it. Inside a member, text
   beside elements, an element from a namespace other than none or SDC4, a value element given twice, a value
   element with elements inside it, and a value beside nested members are refused rather than resolved.
+- MCP tool results: text that came from the arguments or from the issuer (check details, error and hint text,
+  any name or state that is not one token) is moved under `user_text`, each value cut to 500 characters with
+  the cut fields listed under `truncated`, and every result starts with a `notice` saying it is data, not
+  instructions. Ids, hashes, states and check names stay in place. `receipt`, `trigger`, `projection` and
+  `canonical` are returned whole, since they are signed or hashed as they are, and the notice names them. A tool
+  error's message is JSON-quoted and followed by the same notice.
 - Release workflow: no token permissions by default, each job granted only what it uses. Dependabot waits seven
   days before proposing a new release.
 
