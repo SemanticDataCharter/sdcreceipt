@@ -6,6 +6,29 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+Stricter reading of key documents, MCP messages and Settlement Condition records; bounded settle retries.
+No Receipt, trigger or key-document format change.
+
+### Changed
+- A key document that lists one key_id more than once, across `keys` and `verificationMethod` alike, is refused.
+  `verificationMethod` entries were previously last-wins.
+- `verify` checks that an ES256 key is on P-256 for keys supplied directly by a library caller, as `load_key_set`
+  already did for keys it loads.
+- MCP server: messages are read with the CLI's strict JSON reader (a repeated object key is refused). Nesting too
+  deep to read is a parse error (-32700); a message or `params` that is not an object is an invalid request
+  (-32600); a tool `name` that is not a string is invalid params (-32602); any other failure handling one message
+  is an internal error (-32603). In every case the server keeps running.
+- MCP `tools/list` includes `condition_hash`, which was callable but not listed.
+- `settle`: a 409 while the first attempt is still running is asked again at most 20 times, whatever `Retry-After`
+  says. A `Retry-After` that is negative or not a finite number uses the default wait. Any failure after the request
+  may have been sent is a `SettleError` naming the idempotency key.
+- `condition`: a record must be UTF-8 (a UTF-8 byte order mark is accepted); another declared encoding is refused,
+  and DOCTYPE and entity declarations are refused by the XML parser as well as before it. Inside a member, text
+  beside elements, an element from a namespace other than none or SDC4, a value element given twice, a value
+  element with elements inside it, and a value beside nested members are refused rather than resolved.
+- Release workflow: no token permissions by default, each job granted only what it uses. Dependabot waits seven
+  days before proposing a new release.
+
 ## [4.6.0] - 2026-12-05
 
 Settle accepts an Idempotency-Key header. No Receipt, trigger or key-document format change; `verify` is unchanged.

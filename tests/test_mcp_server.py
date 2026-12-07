@@ -234,7 +234,7 @@ class TestTheKeyIsNotTakenFromTheCaller:
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         )
         names = {t["name"] for t in response["result"]["tools"]}
-        assert names == {"verify_receipt"}
+        assert names == {"verify_receipt", "condition_hash"}
 
 
 class TestVerify:
