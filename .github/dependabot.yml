@@ -12,6 +12,9 @@ updates:
       day: "monday"
     open-pull-requests-limit: 5
     labels: ["dependencies"]
+    # A new release waits a week before a PR proposes it.
+    cooldown:
+      default-days: 7
   - package-ecosystem: "github-actions"
     directory: "/"
     target-branch: "dev"
@@ -19,6 +22,9 @@ updates:
       interval: "weekly"
       day: "monday"
     labels: ["dependencies"]
+    # A new release waits a week before a PR proposes it.
+    cooldown:
+      default-days: 7
   - package-ecosystem: "pip"
     directory: "/.github/requirements"
     target-branch: "dev"
@@ -29,3 +35,6 @@ updates:
       build-tools:
         patterns: ["*"]
     labels: ["dependencies"]
+    # A new release waits a week before a PR proposes it.
+    cooldown:
+      default-days: 7

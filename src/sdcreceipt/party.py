@@ -389,6 +389,11 @@ def load_key_set(document: Any) -> KeySet:
         pem = method.get("publicKeyPem")
         key_id = method.get("id")
         if pem and isinstance(key_id, str):
+            if key_id in keys:
+                # One key_id, one entry, across `keys` and `verificationMethod`
+                # alike: a repeat would replace the earlier key and inherit its
+                # status and window.
+                raise PartyError(f"Key {key_id!r} is listed more than once in one key document.")
             keys[key_id] = _public_key(pem, key_id)
 
     if not keys:

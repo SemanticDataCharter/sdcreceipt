@@ -60,6 +60,7 @@ from __future__ import annotations
 import hashlib
 import re
 import xml.etree.ElementTree as ET
+from xml.parsers import expat
 from typing import Any
 
 from .canonical import canonicalize_bytes
@@ -105,6 +106,33 @@ def _ev(el):
     return None
 
 
+def _is_value_name(local: str) -> bool:
+    return local in _VALUE or local == "xdquantity-units" or local.startswith("xdtemporal-")
+
+
+def _check_member(el) -> None:
+    """
+    Refuse what the schema does not allow inside a member element and the projection would otherwise resolve.
+
+    Text beside child elements (mixed content), a child element from a namespace other than none or SDC4, a value
+    element given twice, and a value element that has children of its own.
+    """
+    key = _split(el.tag)[1]
+    if (el.text or "").strip() or any((c.tail or "").strip() for c in el):
+        raise ConditionError(f"{key} has text beside its elements (mixed content)")
+    seen = set()
+    for c in el:
+        ns, local = _split(c.tag)
+        if ns not in ("", SDC4):
+            raise ConditionError(f"{key} has an element from another namespace: {local}")
+        if ns == "" and _is_value_name(local):
+            if local in seen:
+                raise ConditionError(f"{key} has {local} more than once")
+            seen.add(local)
+            if local != "xdquantity-units" and len(c):
+                raise ConditionError(f"{key}: {local} has elements inside it")
+
+
 def _value(el) -> Any:
     plain = {(_split(c.tag)[1]): c for c in el if not _sdc(c)}
     if "xdquantity-value" in plain:
@@ -141,13 +169,17 @@ def _project(cluster) -> dict:
     for child in cluster:
         if not _is_member(child):
             continue
+        _check_member(child)
         members = [c for c in child if _is_member(c)]
         plain = [c for c in child if not _sdc(c)]
         if not plain and len(members) == 1:        # an adapter: it stands for its leaf
             child = members[0]
+            _check_member(child)
             members = [c for c in child if _is_member(c)]
         key = _member_id(child)
         if members:                                  # a cluster
+            if _value(child) is not None or _ev(child) is not None:
+                raise ConditionError(f"ms-{key} has both members and a value")
             value = _project(child)
         else:
             value = _leaf_value(child)
@@ -159,13 +191,43 @@ def _project(cluster) -> dict:
     return out
 
 
+_ENCODING = re.compile(r"""^\s*<\?xml[^>]*?encoding\s*=\s*["']([^"']*)["']""")
+
+
+def _refuse_dtd(*_args) -> None:
+    raise ConditionError("a DOCTYPE or entity declaration is refused")
+
+
 def parse(xml: bytes | str):
-    data = xml.encode() if isinstance(xml, str) else xml
-    if b"<!DOCTYPE" in data or b"<!ENTITY" in data:
-        raise ConditionError("a DOCTYPE or entity declaration is refused")
+    """
+    Parse a record: UTF-8 only, and no DOCTYPE or entity declaration in any form.
+
+    The declaration check runs in the XML parser itself, so it holds whatever the input's spelling; input that is not
+    UTF-8, or that declares another encoding, is refused before parsing.
+    """
+    if isinstance(xml, bytes):
+        try:
+            text = xml.decode("utf-8")
+        except UnicodeDecodeError:
+            raise ConditionError("the record is not UTF-8") from None
+    else:
+        text = xml
+    text = text.removeprefix("\ufeff")
+    declared = _ENCODING.match(text)
+    if declared and declared.group(1).strip().lower() not in ("utf-8", "utf8"):
+        raise ConditionError(f"the record declares encoding {declared.group(1)!r}; only UTF-8 is read")
+    if "\x00" in text:
+        raise ConditionError("not well-formed XML: a NUL character")
+    if "<!DOCTYPE" in text or "<!ENTITY" in text:
+        _refuse_dtd()
+    data = text.encode("utf-8")
+    guard = expat.ParserCreate()
+    guard.StartDoctypeDeclHandler = _refuse_dtd
+    guard.EntityDeclHandler = _refuse_dtd
     try:
+        guard.Parse(data, True)
         return ET.fromstring(data)
-    except ET.ParseError as e:
+    except (ET.ParseError, expat.ExpatError) as e:
         raise ConditionError(f"not well-formed XML: {e}") from e
 
 

@@ -59,7 +59,14 @@ from pathlib import Path
 from typing import Any
 
 from sdcreceipt import __version__
-from sdcreceipt.party import KeySet, PartyError, load_key_set, load_private_key, sign_trigger
+from sdcreceipt.party import (
+    KeySet,
+    PartyError,
+    load_key_set,
+    load_private_key,
+    sign_trigger,
+    strict_json_loads,
+)
 from sdcreceipt.issue import (
     SettleError,
     SettleRejected,
@@ -506,9 +513,15 @@ def _handle_request(request: dict) -> dict | None:
 
     Returns a response dict, or None for notifications (no id).
     """
+    if not isinstance(request, dict):
+        return _jsonrpc_error(None, -32600, "Invalid Request: a JSON-RPC message is a JSON object.")
     method = request.get("method", "")
     params = request.get("params", {})
     req_id = request.get("id")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return _jsonrpc_error(req_id, -32600, "Invalid Request: params must be an object.")
 
     if method == "initialize":
         # Negotiate rather than assert: honour the client's revision when we
@@ -554,11 +567,16 @@ def _handle_request(request: dict) -> dict | None:
             tools.append(TOOLS[1])
         if _ISSUER_ENDPOINT and _ISSUER_TOKEN:
             tools.append(TOOLS[2])
+        tools.append(TOOLS[3])  # condition_hash: local, needs no configuration
         return _jsonrpc_response(req_id, {"tools": tools})
 
     elif method == "tools/call":
         tool_name = params.get("name", "")
         tool_args = params.get("arguments", {})
+        if tool_args is None:
+            tool_args = {}
+        if not isinstance(tool_name, str):
+            return _jsonrpc_error(req_id, -32602, "Invalid params: name must be a string.")
 
         handler = TOOL_HANDLERS.get(tool_name)
         if handler is None:
@@ -628,14 +646,21 @@ def run_stdio() -> None:
             continue
 
         try:
-            request = json.loads(line)
-        except json.JSONDecodeError as exc:
+            # The CLI's reader: a repeated object key is refused rather than
+            # resolved last-wins, and nesting too deep to read is a parse error.
+            request = strict_json_loads(line)
+        except ValueError as exc:  # JSONDecodeError is a ValueError
             response = _jsonrpc_error(None, -32700, f"Parse error: {exc}")
             sys.stdout.write(json.dumps(response) + "\n")
             sys.stdout.flush()
             continue
 
-        response = _handle_request(request)
+        try:
+            response = _handle_request(request)
+        except Exception as exc:
+            # One message the server cannot handle must not end the session.
+            req_id = request.get("id") if isinstance(request, dict) else None
+            response = _jsonrpc_error(req_id, -32603, f"Internal error ({type(exc).__name__}).")
         if response is not None:
             sys.stdout.write(json.dumps(response) + "\n")
             sys.stdout.flush()

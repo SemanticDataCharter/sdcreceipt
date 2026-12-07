@@ -7,6 +7,9 @@ on:
     # dev is the persistent integration branch, so PRs land there first.
     branches: [main, dev]
 
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest

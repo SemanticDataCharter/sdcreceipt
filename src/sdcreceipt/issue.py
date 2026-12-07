@@ -25,6 +25,7 @@ that through instead of flattening it to a status code.
 from __future__ import annotations
 
 import json
+import math
 import time
 import uuid
 from typing import Any
@@ -39,6 +40,8 @@ RETRIES = 3
 _BACKOFF_SECONDS = (1, 2, 4)
 #: The longest single wait a Retry-After may ask for.
 _RETRY_AFTER_CAP = 30
+#: The most times a 409 "still in progress" is asked again, whatever the waits add up to.
+IN_PROGRESS_ATTEMPTS = 20
 _sleep = time.sleep
 
 #: Fields the issuer requires, in the order a person is asked for them.
@@ -290,6 +293,7 @@ def settle(
 
     failures = 0
     waited = 0.0
+    in_progress = 0
     while True:
         request = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
         try:
@@ -309,8 +313,11 @@ def settle(
                 # The first attempt is still running at the issuer; waiting and
                 # asking again with the same key returns its response.
                 pause = _retry_after(exc.headers.get("Retry-After"), 5)
-                if waited + pause <= max(timeout, 30):
+                # Bounded by count as well as by time: a Retry-After of 0 adds
+                # nothing to `waited`.
+                if in_progress < IN_PROGRESS_ATTEMPTS and waited + pause <= max(timeout, 30):
                     waited += pause
+                    in_progress += 1
                     _sleep(pause)
                     continue
                 raise SettleError(
@@ -356,12 +363,25 @@ def settle(
                 f"Could not reach {endpoint}: {reason}. Run it again with the same "
                 f"idempotency key ({key}) to get the first response."
             ) from exc
+        except Exception as exc:
+            # Whatever went wrong after the request may have been sent, the
+            # caller still needs the key to recover the first response.
+            raise SettleError(
+                f"Settling at {endpoint} failed ({type(exc).__name__}: {exc}). Run it again "
+                f"with the same idempotency key ({key}) to get the first response."
+            ) from exc
 
 
 def _retry_after(value: str | None, default: float) -> float:
-    """Seconds a Retry-After header asks for (the delta form), capped; ``default`` when absent or unreadable."""
+    """
+    Seconds a Retry-After header asks for (the delta form), capped.
+
+    ``default`` when absent, unreadable, negative or not a finite number.
+    """
     try:
         seconds = float(value) if value is not None else default
     except ValueError:
         seconds = default
-    return min(max(seconds, 0.0), _RETRY_AFTER_CAP)
+    if not math.isfinite(seconds) or seconds < 0:
+        seconds = default
+    return min(seconds, _RETRY_AFTER_CAP)

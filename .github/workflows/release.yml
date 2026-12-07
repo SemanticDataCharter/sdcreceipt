@@ -4,11 +4,16 @@ on:
   push:
     tags: ["v*"]
 
+# Nothing by default; each job is granted only what it uses.
+permissions: {}
+
 jobs:
   # A release starts only from a tag signed by the release key. Signing stays local; CI holds only the
   # public key (.github/signing/) and checks the signature against the fingerprint pinned here.
   verify-tag:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     env:
       RELEASE_KEY_FINGERPRINT: CE4B0D05B3609F85DFAE0EB1F1CB92D8CFA30F3B
     steps:
@@ -33,6 +38,8 @@ jobs:
   verify:
     needs: verify-tag
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -49,6 +56,8 @@ jobs:
   build:
     needs: verify
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
