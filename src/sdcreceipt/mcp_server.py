@@ -401,7 +401,14 @@ def _handle_sign_trigger(args: dict[str, Any]) -> Any:
             "read. The operator should check the server's --key; nothing about "
             "it is available to callers."
         ) from None
-    receipt, _meta = split_response(_require_object(args, "receipt"))
+    receipt, meta = split_response(_require_object(args, "receipt"))
+    # The envelope's own decision is not signed, so it can only add a refusal.
+    # The settle response carries it under governance, the /receipt/{id} response at the top.
+    governance = meta.get("governance") if isinstance(meta.get("governance"), dict) else {}
+    if "DENY" in (governance.get("decision"), meta.get("decision")):
+        raise PartyError(
+            "Not signing: the issuer's response says the decision is DENY, and a DENY Receipt accepts no triggers."
+        )
     trigger = sign_trigger(key, receipt, key_id, issuer_keys=_ISSUER_KEYS)
 
     return {

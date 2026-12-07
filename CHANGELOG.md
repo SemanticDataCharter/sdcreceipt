@@ -22,7 +22,7 @@ No Receipt, trigger or key-document format change.
   - MCP: `sdcreceipt-mcp --issuer-keys FILE` (repeatable). `sign_trigger` is listed only when the server has
     both a signing key and issuer keys, and refuses otherwise; issuer keys are not taken per call. Started with
     `--key` and no `--issuer-keys`, the server says so on stderr. The MCP `sign_trigger` also accepts the
-    issuer's envelope around a Receipt, as `verify_receipt` does.
+    issuer's envelope around a Receipt, as `verify_receipt` does, and refuses one whose decision there is `DENY`.
   - Library: `sign_trigger(..., issuer_keys=...)`, keyword-only. Omitting it signs without the check and raises
     a `DeprecationWarning`; it will be required in 5.0. `party.check_issued(receipt, issuer_keys)` runs the
     check on its own.

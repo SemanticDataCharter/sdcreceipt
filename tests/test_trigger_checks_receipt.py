@@ -71,10 +71,10 @@ class TestLibrary:
 
     def test_a_receipt_signed_by_another_key_is_refused(self, open_receipt, kit_issuer):
         other = ec.generate_private_key(ec.SECP256R1())
-        forged = _signed(open_receipt, other)
-        forged["signatures"][0]["key_id"] = open_receipt["signatures"][0]["key_id"]
+        signed_by_other = _signed(open_receipt, other)
+        signed_by_other["signatures"][0]["key_id"] = open_receipt["signatures"][0]["key_id"]
         with pytest.raises(PartyError, match="does not verify"):
-            sign_trigger(generate_key(), forged, forged["settlement"]["parties"][0], issuer_keys=kit_issuer)
+            sign_trigger(generate_key(), signed_by_other, signed_by_other["settlement"]["parties"][0], issuer_keys=kit_issuer)
 
     def test_altered_terms_with_the_real_ids_are_refused(self, open_receipt, kit_issuer):
         """The real receipt_id and condition_hash, other terms changed: the trigger would authorize the real one."""
@@ -173,6 +173,13 @@ class TestMcp:
         open_receipt["payload_hash"] = "0" * 64
         result = self._sign(open_receipt)["result"]
         assert result["isError"] is True and "does not verify" in result["content"][0]["text"]
+
+    def test_a_deny_in_the_issuers_envelope_is_refused(self, server, open_receipt, kit_issuer, monkeypatch):
+        monkeypatch.setattr(mcp_server, "_ISSUER_KEYS", kit_issuer)
+        for envelope in ({"receipt": open_receipt, "governance": {"decision": "DENY"}},
+                         {"receipt": open_receipt, "status": "issued", "decision": "DENY"}):
+            result = self._sign(envelope)["result"]
+            assert result["isError"] is True and "DENY" in result["content"][0]["text"]
 
     def test_issuer_keys_are_not_taken_per_call(self, server, open_receipt):
         schema = next(t for t in mcp_server.TOOLS if t["name"] == "sign_trigger")["inputSchema"]
