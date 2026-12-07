@@ -185,23 +185,91 @@ def publication_path(key_id: str) -> str:
     )
 
 
+#: The checks that establish a Receipt as the issuer's, run before a trigger is
+#: signed for it. The trigger and completeness checks are not among them: a
+#: settlement awaiting this trigger is not complete yet.
+ISSUER_CHECKS = ("shape", "version", "receipt_hash", "signatures", "signatures.algorithms")
+
+
+def check_issued(receipt: Any, issuer_keys: KeySet | dict) -> None:
+    """
+    Refuse a Receipt that is not the issuer's, or that accepts no triggers.
+
+    Runs the issuer-side checks of `verify` against the issuer's key document:
+    the shape and version, ``receipt_hash``, and every issuer signature with
+    its key's status and window. A Receipt whose decision is ``DENY`` is
+    refused as well, since it accepts no triggers.
+
+    Raises:
+        PartyError: Naming the first check that failed.
+    """
+    from sdcreceipt.verify import verify
+
+    if not isinstance(receipt, dict):
+        raise PartyError("A Receipt is a JSON object.")
+    if not issuer_keys:
+        raise PartyError("No issuer keys were given, so the Receipt cannot be checked before signing.")
+    result = verify(receipt, issuer_keys=issuer_keys)
+    issuer = [c for c in result.checks if c.name in ISSUER_CHECKS or c.name.startswith("signature[")]
+    failed = [c for c in issuer if not c.passed]
+    if failed or not issuer:
+        first = failed[0] if failed else None
+        raise PartyError(
+            "Not signing: the Receipt does not verify against the issuer's key document"
+            + (f" ({first.name}: {first.detail})." if first else ".")
+        )
+    decision = (receipt.get("governance") or {}).get("decision")
+    if decision == "DENY":
+        raise PartyError(
+            "Not signing: the issuer's decision on this Receipt is DENY, and a DENY Receipt accepts no triggers."
+        )
+
+
 def sign_trigger(
-    key: ec.EllipticCurvePrivateKey, receipt: dict[str, Any], key_id: str
+    key: ec.EllipticCurvePrivateKey,
+    receipt: dict[str, Any],
+    key_id: str,
+    *,
+    issuer_keys: KeySet | dict | None = None,
 ) -> dict[str, Any]:
     """
-    Produce a trigger for a Receipt.
+    Produce a trigger for a Receipt, after checking the Receipt is the issuer's.
 
     Signs ``{condition_hash, receipt_id}``. Both are fixed before either party
     signs, so the two can sign alone and in any order, while the signature
     still cannot be replayed into another settlement.
 
+    Args:
+        key: The party's private key.
+        receipt: The Receipt being triggered.
+        key_id: The party's key_id, as listed on the settlement.
+        issuer_keys: The issuer's published key document, as a
+            :class:`KeySet`. The Receipt is checked against it first
+            (:func:`check_issued`), and ``receipt_id`` and ``condition_hash``
+            are read from the Receipt that verified. Omitting it signs without
+            that check and raises a ``DeprecationWarning``; it will be required
+            in 5.0.
+
     Raises:
-        PartyError: If `key_id` is not a party to this settlement, which is
-            worth catching here rather than after a round trip.
+        PartyError: If the Receipt does not verify against `issuer_keys`, its
+            decision is DENY, or `key_id` is not a party to this settlement.
     """
+    if issuer_keys is None:
+        import warnings
+
+        warnings.warn(
+            "sign_trigger without issuer_keys signs a Receipt that has not been checked against the "
+            "issuer's key document. Pass issuer_keys; it will be required in 5.0.",
+            DeprecationWarning,
+            stacklevel=2,
+        )
+    if not isinstance(receipt, dict):
+        raise PartyError("A Receipt is a JSON object.")
     settlement = receipt.get("settlement")
     if not settlement:
         raise PartyError("This Receipt has no settlement block to trigger.")
+    if issuer_keys is not None:
+        check_issued(receipt, issuer_keys)
 
     parties = settlement.get("parties", [])
     if key_id not in parties:

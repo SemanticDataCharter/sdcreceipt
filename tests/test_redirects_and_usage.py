@@ -104,8 +104,11 @@ class TestF14Redirects:
         key_path = tmp_path / "party.pem"
         write_private_key(generate_key(), key_path)
         (tmp_path / "r.json").write_text(json.dumps(receipt))
+        _keys = json.loads((KIT / "keys.json").read_text())["issuer_keys"]
+        (tmp_path / "issuer.json").write_text(json.dumps(
+            {"keys": [{"key_id": k, "public_key_pem": v} for k, v in _keys.items()]}))
         rc = cli.main(["trigger", str(tmp_path / "r.json"), "--key", str(key_path), "--key-id", key_id,
-                       "--submit", endpoint.url])
+                       "--issuer-keys", str(tmp_path / "issuer.json"), "--submit", endpoint.url])
         assert rc == 1 and "refusing to follow it" in capsys.readouterr().err
         assert elsewhere.seen == []
 

@@ -94,6 +94,9 @@ _SIGNING_KEY_PATH: Path | None = None
 _SIGNING_KEY_ID: str | None = None
 _ISSUER_ENDPOINT: str | None = None
 _ISSUER_TOKEN: str | None = None
+#: The issuer's key document(s), given at start-up. sign_trigger checks a
+#: Receipt against these before signing, and is offered only when they are set.
+_ISSUER_KEYS: KeySet | None = None
 
 
 TOOLS = [
@@ -155,7 +158,9 @@ TOOLS = [
         "name": "sign_trigger",
         "description": (
             "Sign a trigger for a settlement, as the single identity this "
-            "server was started with. Signs {condition_hash, receipt_id}, "
+            "server was started with. The Receipt is first checked against the "
+            "issuer's key document given at start-up: one that does not verify, "
+            "or whose decision is DENY, is refused. Signs {condition_hash, receipt_id}, "
             "which is fixed before either party signs, so parties can sign "
             "alone and in any order while the signature cannot be replayed "
             "into another settlement. The identity is not selectable per call: "
@@ -358,6 +363,12 @@ def _handle_sign_trigger(args: dict[str, Any]) -> Any:
             "but not sign. Restart it with --key <path> --key-id <uri>."
         )
 
+    if not _ISSUER_KEYS:
+        raise PartyError(
+            "This server was started without the issuer's key document, so it cannot check a "
+            "Receipt before signing and will not sign. Restart it with --issuer-keys <file>."
+        )
+
     key_id = _SIGNING_KEY_ID
     if not key_id:
         raise PartyError(
@@ -390,7 +401,8 @@ def _handle_sign_trigger(args: dict[str, Any]) -> Any:
             "read. The operator should check the server's --key; nothing about "
             "it is available to callers."
         ) from None
-    trigger = sign_trigger(key, _require_object(args, "receipt"), key_id)
+    receipt, _meta = split_response(_require_object(args, "receipt"))
+    trigger = sign_trigger(key, receipt, key_id, issuer_keys=_ISSUER_KEYS)
 
     return {
         "trigger": trigger,
@@ -564,7 +576,7 @@ def _handle_request(request: dict) -> dict | None:
         # A server advertises only what it can actually do, rather than
         # offering tools whose every call would fail on missing configuration.
         tools = [TOOLS[0]]
-        if _SIGNING_KEY_PATH is not None:
+        if _SIGNING_KEY_PATH is not None and _ISSUER_KEYS:
             tools.append(TOOLS[1])
         if _ISSUER_ENDPOINT and _ISSUER_TOKEN:
             tools.append(TOOLS[2])
@@ -673,7 +685,7 @@ def main(argv: list[str] | None = None) -> None:
     """Entry point for `sdcreceipt-mcp`."""
     import argparse
 
-    global _SIGNING_KEY_PATH, _SIGNING_KEY_ID, _ISSUER_ENDPOINT, _ISSUER_TOKEN
+    global _SIGNING_KEY_PATH, _SIGNING_KEY_ID, _ISSUER_ENDPOINT, _ISSUER_TOKEN, _ISSUER_KEYS
 
     parser = argparse.ArgumentParser(
         prog="sdcreceipt-mcp",
@@ -691,6 +703,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--key-id",
         help="The party key_id this server signs as: a URI you control.",
+    )
+    parser.add_argument(
+        "--issuer-keys",
+        dest="issuer_keys",
+        action="append",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "The issuer's published key document. sign_trigger checks each Receipt against it "
+            "before signing, and is offered only when it is given. Repeat for more than one."
+        ),
     )
     parser.add_argument(
         "--endpoint",
@@ -722,6 +745,23 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(str(exc))
         _SIGNING_KEY_PATH = args.key
         _SIGNING_KEY_ID = args.key_id
+        if not args.issuer_keys:
+            print(
+                "sdcreceipt-mcp: --key without --issuer-keys: sign_trigger is not offered, because a "
+                "Receipt cannot be checked against the issuer's key document before signing.",
+                file=sys.stderr,
+            )
+
+    if args.issuer_keys:
+        from sdcreceipt.party import load_key_set_file
+
+        keys = KeySet()
+        for path in args.issuer_keys:
+            try:
+                keys.add_document(load_key_set_file(path), f"issuer document {path}")
+            except PartyError as exc:
+                parser.error(str(exc))
+        _ISSUER_KEYS = keys
 
     if args.endpoint:
         import os

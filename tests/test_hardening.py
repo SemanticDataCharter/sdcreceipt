@@ -328,9 +328,13 @@ class TestEndpointScheme:
         receipt["settlement"]["triggers"] = []
         receipt_path = tmp_path / "r.json"
         receipt_path.write_text(json.dumps(receipt))
+        _keys = json.loads((KIT / "keys.json").read_text())["issuer_keys"]
+        (tmp_path / "issuer.json").write_text(json.dumps(
+            {"keys": [{"key_id": k, "public_key_pem": v} for k, v in _keys.items()]}))
         with pytest.raises(SystemExit, match="https://"):
             cli.main(["trigger", str(receipt_path), "--key", str(key_path),
                       "--key-id", receipt["settlement"]["parties"][0],
+                      "--issuer-keys", str(tmp_path / "issuer.json"),
                       "--submit", "http://issuer.example/api/v1/vsl/trigger"])
 
     def test_the_mcp_server_refuses_a_plaintext_issuer_at_startup(self, monkeypatch):
@@ -347,6 +351,9 @@ class TestKeyPathStaysOut:
         write_private_key(generate_key(), key_path)
         monkeypatch.setattr(mcp_server, "_SIGNING_KEY_PATH", key_path)
         monkeypatch.setattr(mcp_server, "_SIGNING_KEY_ID", settled["settlement"]["parties"][0])
+        _keys = json.loads((KIT / "keys.json").read_text())["issuer_keys"]
+        monkeypatch.setattr(mcp_server, "_ISSUER_KEYS", load_key_set(
+            {"keys": [{"key_id": k, "public_key_pem": v} for k, v in _keys.items()]}))
         key_path.write_text("not a key any more")
         response = mcp_server._handle_request({
             "jsonrpc": "2.0", "id": 1, "method": "tools/call",
