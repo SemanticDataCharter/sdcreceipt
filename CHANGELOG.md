@@ -6,6 +6,56 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-07
+
+A trigger is signed only for a Receipt that verifies against the issuer's key document. Stricter reading of key
+documents, MCP messages and Settlement Condition records; bounded settle retries; MCP results quote text from the
+arguments and the issuer.
+
+**Operator change:** `sdcreceipt trigger` needs `--issuer-keys`, and `sdcreceipt-mcp` offers `sign_trigger` only
+when started with `--issuer-keys`.
+No Receipt, trigger or key-document format change.
+
+### Changed
+- Signing a trigger checks the Receipt first, against the issuer's key document: its shape and version,
+  `receipt_hash`, and every issuer signature with its key's status and window. A Receipt that does not verify, or
+  whose decision is `DENY`, is refused. `receipt_id` and `condition_hash` are read from the Receipt that verified.
+  - CLI: `sdcreceipt trigger` requires `--issuer-keys FILE` (repeatable, the same document `verify` takes).
+  - MCP: `sdcreceipt-mcp --issuer-keys FILE` (repeatable). `sign_trigger` is listed only when the server has
+    both a signing key and issuer keys, and refuses otherwise; issuer keys are not taken per call. Started with
+    `--key` and no `--issuer-keys`, the server says so on stderr. The MCP `sign_trigger` also accepts the
+    issuer's envelope around a Receipt, as `verify_receipt` does, and refuses one whose decision there is `DENY`.
+  - Library: `sign_trigger(..., issuer_keys=...)`, keyword-only. Omitting it signs without the check and raises
+    a `DeprecationWarning`; it will be required in 5.0. `party.check_issued(receipt, issuer_keys)` runs the
+    check on its own.
+- A key document that lists one key_id more than once, across `keys` and `verificationMethod` alike, is refused.
+  `verificationMethod` entries were previously last-wins.
+- `verify` checks that an ES256 key is on P-256 for keys supplied directly by a library caller, as `load_key_set`
+  already did for keys it loads.
+- MCP server: messages are read with the CLI's strict JSON reader (a repeated object key is refused). Nesting too
+  deep to read is a parse error (-32700); a message or `params` that is not an object is an invalid request
+  (-32600); a tool `name` that is not a string is invalid params (-32602); any other failure handling one message
+  is an internal error (-32603). In every case the server keeps running.
+- MCP `tools/list` includes `condition_hash`, which was callable but not listed.
+- `settle`: a 409 while the first attempt is still running is asked again at most 20 times, whatever `Retry-After`
+  says. A `Retry-After` that is negative or not a finite number uses the default wait. Any failure after the request
+  may have been sent is a `SettleError` naming the idempotency key.
+- `condition`: a record must be UTF-8 (a UTF-8 byte order mark is accepted); another declared encoding is refused,
+  and DOCTYPE and entity declarations are refused by the XML parser as well as before it. Inside a member, text
+  beside elements, an element from a namespace other than none or SDC4, a value element given twice, a value
+  element with elements inside it, and a value beside nested members are refused rather than resolved.
+- MCP tool results: text that came from the arguments or from the issuer (check details, error and hint text,
+  any name or state that is not one token) is moved under `user_text`, each value cut to 500 characters with
+  the cut fields listed under `truncated`, and every result starts with a `notice` saying it is data, not
+  instructions. Ids, hashes, states and check names stay in place. `receipt`, `trigger`, `projection` and
+  `canonical` are returned whole, since they are signed or hashed as they are, and the notice names them. A tool
+  error's message is JSON-quoted and followed by the same notice.
+- Conformance kit 1.4, copied from the issuer's build: five more refused Settlement Condition cases
+  (`mixed-content`, `foreign-namespace-value`, `value-twice`, `element-inside-value`, `value-beside-members`).
+  The kit is rebuilt, so every vector file changes; the suite runs all 15 condition cases.
+- Release workflow: no token permissions by default, each job granted only what it uses. Dependabot waits seven
+  days before proposing a new release.
+
 ## [4.6.0] - 2026-12-05
 
 Settle accepts an Idempotency-Key header. No Receipt, trigger or key-document format change; `verify` is unchanged.

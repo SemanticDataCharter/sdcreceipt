@@ -59,7 +59,14 @@ from pathlib import Path
 from typing import Any
 
 from sdcreceipt import __version__
-from sdcreceipt.party import KeySet, PartyError, load_key_set, load_private_key, sign_trigger
+from sdcreceipt.party import (
+    KeySet,
+    PartyError,
+    load_key_set,
+    load_private_key,
+    sign_trigger,
+    strict_json_loads,
+)
 from sdcreceipt.issue import (
     SettleError,
     SettleRejected,
@@ -68,6 +75,7 @@ from sdcreceipt.issue import (
     settle as _settle,
     split_response,
 )
+from sdcreceipt.quote import error_text, with_notice
 from sdcreceipt.verify import CHAIN_CEILING, verify, verify_chain
 
 JSONRPC_VERSION = "2.0"
@@ -86,6 +94,9 @@ _SIGNING_KEY_PATH: Path | None = None
 _SIGNING_KEY_ID: str | None = None
 _ISSUER_ENDPOINT: str | None = None
 _ISSUER_TOKEN: str | None = None
+#: The issuer's key document(s), given at start-up. sign_trigger checks a
+#: Receipt against these before signing, and is offered only when they are set.
+_ISSUER_KEYS: KeySet | None = None
 
 
 TOOLS = [
@@ -147,7 +158,9 @@ TOOLS = [
         "name": "sign_trigger",
         "description": (
             "Sign a trigger for a settlement, as the single identity this "
-            "server was started with. Signs {condition_hash, receipt_id}, "
+            "server was started with. The Receipt is first checked against the "
+            "issuer's key document given at start-up: one that does not verify, "
+            "or whose decision is DENY, is refused. Signs {condition_hash, receipt_id}, "
             "which is fixed before either party signs, so parties can sign "
             "alone and in any order while the signature cannot be replayed "
             "into another settlement. The identity is not selectable per call: "
@@ -350,6 +363,12 @@ def _handle_sign_trigger(args: dict[str, Any]) -> Any:
             "but not sign. Restart it with --key <path> --key-id <uri>."
         )
 
+    if not _ISSUER_KEYS:
+        raise PartyError(
+            "This server was started without the issuer's key document, so it cannot check a "
+            "Receipt before signing and will not sign. Restart it with --issuer-keys <file>."
+        )
+
     key_id = _SIGNING_KEY_ID
     if not key_id:
         raise PartyError(
@@ -382,7 +401,15 @@ def _handle_sign_trigger(args: dict[str, Any]) -> Any:
             "read. The operator should check the server's --key; nothing about "
             "it is available to callers."
         ) from None
-    trigger = sign_trigger(key, _require_object(args, "receipt"), key_id)
+    receipt, meta = split_response(_require_object(args, "receipt"))
+    # The envelope's own decision is not signed, so it can only add a refusal.
+    # The settle response carries it under governance, the /receipt/{id} response at the top.
+    governance = meta.get("governance") if isinstance(meta.get("governance"), dict) else {}
+    if "DENY" in (governance.get("decision"), meta.get("decision")):
+        raise PartyError(
+            "Not signing: the issuer's response says the decision is DENY, and a DENY Receipt accepts no triggers."
+        )
+    trigger = sign_trigger(key, receipt, key_id, issuer_keys=_ISSUER_KEYS)
 
     return {
         "trigger": trigger,
@@ -506,9 +533,15 @@ def _handle_request(request: dict) -> dict | None:
 
     Returns a response dict, or None for notifications (no id).
     """
+    if not isinstance(request, dict):
+        return _jsonrpc_error(None, -32600, "Invalid Request: a JSON-RPC message is a JSON object.")
     method = request.get("method", "")
     params = request.get("params", {})
     req_id = request.get("id")
+    if params is None:
+        params = {}
+    if not isinstance(params, dict):
+        return _jsonrpc_error(req_id, -32600, "Invalid Request: params must be an object.")
 
     if method == "initialize":
         # Negotiate rather than assert: honour the client's revision when we
@@ -550,15 +583,20 @@ def _handle_request(request: dict) -> dict | None:
         # A server advertises only what it can actually do, rather than
         # offering tools whose every call would fail on missing configuration.
         tools = [TOOLS[0]]
-        if _SIGNING_KEY_PATH is not None:
+        if _SIGNING_KEY_PATH is not None and _ISSUER_KEYS:
             tools.append(TOOLS[1])
         if _ISSUER_ENDPOINT and _ISSUER_TOKEN:
             tools.append(TOOLS[2])
+        tools.append(TOOLS[3])  # condition_hash: local, needs no configuration
         return _jsonrpc_response(req_id, {"tools": tools})
 
     elif method == "tools/call":
         tool_name = params.get("name", "")
         tool_args = params.get("arguments", {})
+        if tool_args is None:
+            tool_args = {}
+        if not isinstance(tool_name, str):
+            return _jsonrpc_error(req_id, -32602, "Invalid params: name must be a string.")
 
         handler = TOOL_HANDLERS.get(tool_name)
         if handler is None:
@@ -568,7 +606,9 @@ def _handle_request(request: dict) -> dict | None:
             result = handler(tool_args)
             return _jsonrpc_response(
                 req_id,
-                {"content": [{"type": "text", "text": json.dumps(result, default=str)}]},
+                # Text that came from the arguments or the issuer is quoted under
+                # user_text, behind a notice; see sdcreceipt.quote.
+                {"content": [{"type": "text", "text": json.dumps(with_notice(result), default=str)}]},
             )
         except (PartyError, SettleError) as exc:
             # SEP-1303: execution and input-validation failures are tool errors,
@@ -578,7 +618,7 @@ def _handle_request(request: dict) -> dict | None:
             return _jsonrpc_response(
                 req_id,
                 {
-                    "content": [{"type": "text", "text": f"Tool execution error: {exc}"}],
+                    "content": [{"type": "text", "text": error_text(str(exc))}],
                     "isError": True,
                 },
             )
@@ -628,14 +668,21 @@ def run_stdio() -> None:
             continue
 
         try:
-            request = json.loads(line)
-        except json.JSONDecodeError as exc:
+            # The CLI's reader: a repeated object key is refused rather than
+            # resolved last-wins, and nesting too deep to read is a parse error.
+            request = strict_json_loads(line)
+        except ValueError as exc:  # JSONDecodeError is a ValueError
             response = _jsonrpc_error(None, -32700, f"Parse error: {exc}")
             sys.stdout.write(json.dumps(response) + "\n")
             sys.stdout.flush()
             continue
 
-        response = _handle_request(request)
+        try:
+            response = _handle_request(request)
+        except Exception as exc:
+            # One message the server cannot handle must not end the session.
+            req_id = request.get("id") if isinstance(request, dict) else None
+            response = _jsonrpc_error(req_id, -32603, f"Internal error ({type(exc).__name__}).")
         if response is not None:
             sys.stdout.write(json.dumps(response) + "\n")
             sys.stdout.flush()
@@ -645,7 +692,7 @@ def main(argv: list[str] | None = None) -> None:
     """Entry point for `sdcreceipt-mcp`."""
     import argparse
 
-    global _SIGNING_KEY_PATH, _SIGNING_KEY_ID, _ISSUER_ENDPOINT, _ISSUER_TOKEN
+    global _SIGNING_KEY_PATH, _SIGNING_KEY_ID, _ISSUER_ENDPOINT, _ISSUER_TOKEN, _ISSUER_KEYS
 
     parser = argparse.ArgumentParser(
         prog="sdcreceipt-mcp",
@@ -663,6 +710,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument(
         "--key-id",
         help="The party key_id this server signs as: a URI you control.",
+    )
+    parser.add_argument(
+        "--issuer-keys",
+        dest="issuer_keys",
+        action="append",
+        type=Path,
+        metavar="FILE",
+        help=(
+            "The issuer's published key document. sign_trigger checks each Receipt against it "
+            "before signing, and is offered only when it is given. Repeat for more than one."
+        ),
     )
     parser.add_argument(
         "--endpoint",
@@ -694,6 +752,23 @@ def main(argv: list[str] | None = None) -> None:
             parser.error(str(exc))
         _SIGNING_KEY_PATH = args.key
         _SIGNING_KEY_ID = args.key_id
+        if not args.issuer_keys:
+            print(
+                "sdcreceipt-mcp: --key without --issuer-keys: sign_trigger is not offered, because a "
+                "Receipt cannot be checked against the issuer's key document before signing.",
+                file=sys.stderr,
+            )
+
+    if args.issuer_keys:
+        from sdcreceipt.party import load_key_set_file
+
+        keys = KeySet()
+        for path in args.issuer_keys:
+            try:
+                keys.add_document(load_key_set_file(path), f"issuer document {path}")
+            except PartyError as exc:
+                parser.error(str(exc))
+        _ISSUER_KEYS = keys
 
     if args.endpoint:
         import os

@@ -266,11 +266,20 @@ def cmd_init(args) -> int:
 
 
 def cmd_trigger(args) -> int:
+    if not args.issuer_keys:
+        print(
+            "error: --issuer-keys FILE is required: the issuer's published key document "
+            "(SDCStudio's is https://sdcstudio.axius-sdc.com/.well-known/sdcstudio-signing-keys.json). "
+            "The Receipt is checked against it before your trigger is signed.",
+            file=sys.stderr,
+        )
+        return 2
     receipt = _load_receipt(Path(args.receipt))
+    issuer_keys = _key_documents(args.issuer_keys, "issuer")
 
     try:
         key = load_private_key(Path(args.key))
-        trigger = sign_trigger(key, receipt, args.key_id)
+        trigger = sign_trigger(key, receipt, args.key_id, issuer_keys=issuer_keys)
     except PartyError as exc:
         raise SystemExit(f"error: {exc}")
 
@@ -604,6 +613,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("receipt")
     p.add_argument("--key", required=True, help="your private key")
     p.add_argument("--key-id", required=True, help="your key_id, as listed on the settlement")
+    p.add_argument(
+        "--issuer-keys",
+        dest="issuer_keys",
+        action="append",
+        metavar="FILE",
+        help="the issuer's published key document (JSON); the Receipt must verify against it before signing",
+    )
     p.add_argument("--submit", metavar="URL", help="POST it rather than printing it")
     p.set_defaults(func=cmd_trigger)
 

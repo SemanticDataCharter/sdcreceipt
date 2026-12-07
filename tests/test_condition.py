@@ -73,10 +73,51 @@ def test_an_exceptional_value_is_projected_as_such_not_as_a_value():
     ("the cluster twice", record(extra=f"<sdc4:ms-{C}><label>again</label></sdc4:ms-{C}>"), C),
     ("a leaf with no value and no Exceptional Value", record(nonce=""), C),
     ("not a ct_id", record(), "../etc"),
+    ("a value element from another namespace",
+     record(nonce='<x:xdstring-value xmlns:x="urn:example:other">n</x:xdstring-value>'), C),
+    ("a value element twice", record(nonce="<xdstring-value>a</xdstring-value><xdstring-value>b</xdstring-value>"), C),
+    ("a value beside a nested member",
+     record(nonce=f"<xdstring-value>a</xdstring-value><sdc4:ms-{'z' * 24}><label>z</label>"
+                  f"<xdstring-value>b</xdstring-value></sdc4:ms-{'z' * 24}>"), C),
+    ("text beside the elements", record(nonce="stray<xdstring-value>a</xdstring-value>"), C),
+    ("an element inside a value", record(nonce="<xdstring-value>a<b/>c</xdstring-value>"), C),
 ])
 def test_refused(why, xml, cluster):
     with pytest.raises(ConditionError):
         project(xml, cluster)
+
+
+def _with_entity():
+    """A record whose nonce is an internal entity, declared in a DOCTYPE."""
+    body = record(nonce="<xdstring-value>&e;</xdstring-value>").split("?>", 1)[1]
+    return f'<?xml version="1.0"?><!DOCTYPE dm [<!ENTITY e "expanded">]>{body}'
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "utf-16-le", "utf-16-be"])
+def test_a_declaration_is_refused_in_any_encoding(encoding):
+    """UTF-16 bytes, with a byte order mark or without, are refused rather than read."""
+    with pytest.raises(ConditionError):
+        project(_with_entity().encode(encoding), C)
+
+
+def test_a_declaration_is_refused_by_the_parser_as_well():
+    """The guard parser refuses a DOCTYPE on its own, not only the text search before it."""
+    from sdcreceipt import condition
+
+    with pytest.raises(ConditionError, match="DOCTYPE"):
+        guard = condition.expat.ParserCreate()
+        guard.StartDoctypeDeclHandler = condition._refuse_dtd
+        guard.Parse(_with_entity().encode(), True)
+
+
+def test_another_declared_encoding_is_refused():
+    xml = record().replace('encoding="UTF-8"', 'encoding="UTF-16"')
+    with pytest.raises(ConditionError, match="encoding"):
+        project(xml, C)
+
+
+def test_utf8_with_a_byte_order_mark_is_read():
+    assert project(b"\xef\xbb\xbf" + record().encode(), C) == project(record(), C)
 
 
 def test_cli(tmp_path, capsys):

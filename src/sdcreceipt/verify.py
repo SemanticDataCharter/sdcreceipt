@@ -191,7 +191,11 @@ def _verify_ecdsa(public_key, message: bytes, signature: str, *, prehashed: bool
         return f"malformed signature: {exc}"
     # ★ An ES256 signature or a trigger naming an ML-DSA-65 key reached
     # ECDSA's verify and ended in a traceback (Lee, 4.3.x review, F-05).
-    if not isinstance(public_key, ec.EllipticCurvePublicKey):
+    if not isinstance(public_key, ec.EllipticCurvePublicKey) or not isinstance(
+        public_key.curve, ec.SECP256R1
+    ):
+        # A key set built by hand, rather than through load_key_set, can hold a
+        # key on another curve; ES256 is P-256 only.
         return "the stated key is not an ECDSA P-256 key"
 
     algorithm = (

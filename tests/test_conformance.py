@@ -98,12 +98,12 @@ def _run_vector(kit, entry):
 
 
 def test_the_kit_is_present(kit):
-    assert kit["manifest"]["version"] == "1.3"
+    assert kit["manifest"]["version"] == "1.4"
     assert len(kit["manifest"]["vectors"]) == 27
     assert len(kit["manifest"]["key_documents"]) == 5
     assert sum("chain" in v for v in kit["manifest"]["vectors"]) == 6
     assert sum("key_documents" in v for v in kit["manifest"]["vectors"]) == 4
-    assert len(kit["manifest"]["conditions"]) == 10
+    assert len(kit["manifest"]["conditions"]) == 15
 
 
 @pytest.mark.parametrize("case", json.loads((KIT / "manifest.json").read_text())["key_documents"],

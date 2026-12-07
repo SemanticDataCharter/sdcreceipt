@@ -31,6 +31,7 @@ from sdcreceipt import mcp_server
 from sdcreceipt.party import (
     generate_key,
     key_document,
+    load_key_set,
     private_key_pem,
     sign_trigger,
 )
@@ -84,13 +85,18 @@ def signing_server(tmp_path):
     path = tmp_path / "party.pem"
     path.write_bytes(private_key_pem(key))
 
+    keys = json.loads((KIT / "keys.json").read_text())
     mcp_server._SIGNING_KEY_PATH = path
     mcp_server._SIGNING_KEY_ID = VENDOR
     mcp_server._ISSUER_ENDPOINT = None
     mcp_server._ISSUER_TOKEN = None
+    mcp_server._ISSUER_KEYS = load_key_set(
+        {"keys": [{"key_id": k, "public_key_pem": v} for k, v in keys["issuer_keys"].items()]}
+    )
     yield key
     mcp_server._SIGNING_KEY_PATH = None
     mcp_server._SIGNING_KEY_ID = None
+    mcp_server._ISSUER_KEYS = None
 
 
 @pytest.fixture
@@ -234,7 +240,7 @@ class TestTheKeyIsNotTakenFromTheCaller:
             {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
         )
         names = {t["name"] for t in response["result"]["tools"]}
-        assert names == {"verify_receipt"}
+        assert names == {"verify_receipt", "condition_hash"}
 
 
 class TestVerify:
@@ -543,7 +549,7 @@ class TestSettle:
         monkeypatch.setattr(mcp_server, "_settle", reject)
         body = payload(call("settle", SETTLE_ARGS))
         assert body["model_defines_workflow_states"] is False
-        assert "no workflow states" in body["hint"]
+        assert "no workflow states" in body["user_text"]["hint"]
 
     def test_success_returns_the_receipt(self, issuing_server, monkeypatch, settled_receipt):
         monkeypatch.setattr(mcp_server, "_settle", lambda *a, **kw: settled_receipt)
@@ -578,7 +584,7 @@ class TestSettle:
         monkeypatch.setattr(mcp_server, "_settle", lambda *a, **kw: envelope)
         body = payload(call("settle", SETTLE_ARGS))
         assert body["decision"] == "DENY"
-        assert "no triggers" in body["hint"]
+        assert "no triggers" in body["user_text"]["hint"]
         assert body["workflow"][0]["states"] == ["Mild", "Severe"]
 
     def test_it_posts_only_to_the_configured_endpoint(self, issuing_server, monkeypatch, settled_receipt):
