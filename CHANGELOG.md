@@ -6,6 +6,8 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+## [4.7.0] - 2026-12-07
+
 A trigger is signed only for a Receipt that verifies against the issuer's key document. Stricter reading of key
 documents, MCP messages and Settlement Condition records; bounded settle retries; MCP results quote text from the
 arguments and the issuer.
