@@ -31,6 +31,7 @@ from sdcreceipt import mcp_server
 from sdcreceipt.party import (
     generate_key,
     key_document,
+    load_key_set,
     private_key_pem,
     sign_trigger,
 )
@@ -84,13 +85,18 @@ def signing_server(tmp_path):
     path = tmp_path / "party.pem"
     path.write_bytes(private_key_pem(key))
 
+    keys = json.loads((KIT / "keys.json").read_text())
     mcp_server._SIGNING_KEY_PATH = path
     mcp_server._SIGNING_KEY_ID = VENDOR
     mcp_server._ISSUER_ENDPOINT = None
     mcp_server._ISSUER_TOKEN = None
+    mcp_server._ISSUER_KEYS = load_key_set(
+        {"keys": [{"key_id": k, "public_key_pem": v} for k, v in keys["issuer_keys"].items()]}
+    )
     yield key
     mcp_server._SIGNING_KEY_PATH = None
     mcp_server._SIGNING_KEY_ID = None
+    mcp_server._ISSUER_KEYS = None
 
 
 @pytest.fixture

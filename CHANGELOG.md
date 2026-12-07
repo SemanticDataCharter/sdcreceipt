@@ -6,11 +6,26 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
-Stricter reading of key documents, MCP messages and Settlement Condition records; bounded settle retries;
-MCP results quote text from the arguments and the issuer.
+A trigger is signed only for a Receipt that verifies against the issuer's key document. Stricter reading of key
+documents, MCP messages and Settlement Condition records; bounded settle retries; MCP results quote text from the
+arguments and the issuer.
+
+**Operator change:** `sdcreceipt trigger` needs `--issuer-keys`, and `sdcreceipt-mcp` offers `sign_trigger` only
+when started with `--issuer-keys`.
 No Receipt, trigger or key-document format change.
 
 ### Changed
+- Signing a trigger checks the Receipt first, against the issuer's key document: its shape and version,
+  `receipt_hash`, and every issuer signature with its key's status and window. A Receipt that does not verify, or
+  whose decision is `DENY`, is refused. `receipt_id` and `condition_hash` are read from the Receipt that verified.
+  - CLI: `sdcreceipt trigger` requires `--issuer-keys FILE` (repeatable, the same document `verify` takes).
+  - MCP: `sdcreceipt-mcp --issuer-keys FILE` (repeatable). `sign_trigger` is listed only when the server has
+    both a signing key and issuer keys, and refuses otherwise; issuer keys are not taken per call. Started with
+    `--key` and no `--issuer-keys`, the server says so on stderr. The MCP `sign_trigger` also accepts the
+    issuer's envelope around a Receipt, as `verify_receipt` does, and refuses one whose decision there is `DENY`.
+  - Library: `sign_trigger(..., issuer_keys=...)`, keyword-only. Omitting it signs without the check and raises
+    a `DeprecationWarning`; it will be required in 5.0. `party.check_issued(receipt, issuer_keys)` runs the
+    check on its own.
 - A key document that lists one key_id more than once, across `keys` and `verificationMethod` alike, is refused.
   `verificationMethod` entries were previously last-wins.
 - `verify` checks that an ES256 key is on P-256 for keys supplied directly by a library caller, as `load_key_set`

@@ -23,9 +23,10 @@ sdcreceipt verify receipt.json --issuer-keys issuer-keys.json --party-keys party
 # Set yourself up as a party: keypair + the document to publish.
 sdcreceipt init --key-id https://vendor.example/.well-known/vsl-key.json
 
-# Authorize a settlement you are a party to.
+# Authorize a settlement you are a party to. The Receipt is verified first.
 sdcreceipt trigger receipt.json --key vsl-party.pem \
-    --key-id https://vendor.example/.well-known/vsl-key.json
+    --key-id https://vendor.example/.well-known/vsl-key.json \
+    --issuer-keys issuer-keys.json
 
 # Ask an issuer for a Receipt. The one verb that needs an account.
 sdcreceipt settle payload.xml \
@@ -102,12 +103,21 @@ Three of the four verbs over MCP, in the same package:
 
 ```bash
 sdcreceipt-mcp --key vsl-party.pem \
-    --key-id https://vendor.example/.well-known/vsl-key.json
+    --key-id https://vendor.example/.well-known/vsl-key.json \
+    --issuer-keys issuer-keys.json
 ```
 
-Exposes `verify_receipt`, `sign_trigger` and `settle`. Each is advertised only
+Exposes `verify_receipt`, `sign_trigger`, `settle` and `condition_hash`. Each is advertised only
 when the server has what it needs, so a tool is never offered whose every call
 would fail.
+
+`sign_trigger` needs `--key`, `--key-id` and `--issuer-keys`, the issuer's published key document (repeat the
+flag for more than one). Each Receipt is checked against it before signing: one whose issuer signatures do not
+verify, or whose decision is `DENY`, is refused. The issuer keys are fixed at start-up, like the signing key;
+no call can supply its own.
+
+Tool results start with a `notice`. Text that came from the arguments or from the issuer is held under
+`user_text`, so a model reads it as data; `receipt`, `trigger`, `projection` and `canonical` are returned whole.
 
 `verify_receipt` runs the same procedure as the command line, key windows included. `party_keys` takes one key
 document or an array of them, one per party, and `chain` takes the earlier Receipts you hold, as `--chain` does.
@@ -251,10 +261,12 @@ it, and nothing newer can. Never remove a key that has triggered a settlement. I
 Then, when you are sent a Receipt to authorize:
 
 ```bash
-sdcreceipt trigger receipt.json --key vsl-party.pem --key-id <your key_id>
+sdcreceipt trigger receipt.json --key vsl-party.pem --key-id <your key_id> \
+    --issuer-keys issuer-keys.json
 ```
 
-It prints a signed trigger and stops. **Signing is inert; submitting is a side
+It checks the Receipt against the issuer's key document (`--issuer-keys`, as for `verify`), refuses one that does
+not verify or whose decision is `DENY`, then prints a signed trigger and stops. **Signing is inert; submitting is a side
 effect**, so you send it yourself, or add `--submit <url>`.
 
 ---
