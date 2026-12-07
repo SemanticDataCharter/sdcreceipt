@@ -75,6 +75,7 @@ from sdcreceipt.issue import (
     settle as _settle,
     split_response,
 )
+from sdcreceipt.quote import error_text, with_notice
 from sdcreceipt.verify import CHAIN_CEILING, verify, verify_chain
 
 JSONRPC_VERSION = "2.0"
@@ -586,7 +587,9 @@ def _handle_request(request: dict) -> dict | None:
             result = handler(tool_args)
             return _jsonrpc_response(
                 req_id,
-                {"content": [{"type": "text", "text": json.dumps(result, default=str)}]},
+                # Text that came from the arguments or the issuer is quoted under
+                # user_text, behind a notice; see sdcreceipt.quote.
+                {"content": [{"type": "text", "text": json.dumps(with_notice(result), default=str)}]},
             )
         except (PartyError, SettleError) as exc:
             # SEP-1303: execution and input-validation failures are tool errors,
@@ -596,7 +599,7 @@ def _handle_request(request: dict) -> dict | None:
             return _jsonrpc_response(
                 req_id,
                 {
-                    "content": [{"type": "text", "text": f"Tool execution error: {exc}"}],
+                    "content": [{"type": "text", "text": error_text(str(exc))}],
                     "isError": True,
                 },
             )

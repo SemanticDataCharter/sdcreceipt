@@ -543,7 +543,7 @@ class TestSettle:
         monkeypatch.setattr(mcp_server, "_settle", reject)
         body = payload(call("settle", SETTLE_ARGS))
         assert body["model_defines_workflow_states"] is False
-        assert "no workflow states" in body["hint"]
+        assert "no workflow states" in body["user_text"]["hint"]
 
     def test_success_returns_the_receipt(self, issuing_server, monkeypatch, settled_receipt):
         monkeypatch.setattr(mcp_server, "_settle", lambda *a, **kw: settled_receipt)
@@ -578,7 +578,7 @@ class TestSettle:
         monkeypatch.setattr(mcp_server, "_settle", lambda *a, **kw: envelope)
         body = payload(call("settle", SETTLE_ARGS))
         assert body["decision"] == "DENY"
-        assert "no triggers" in body["hint"]
+        assert "no triggers" in body["user_text"]["hint"]
         assert body["workflow"][0]["states"] == ["Mild", "Severe"]
 
     def test_it_posts_only_to_the_configured_endpoint(self, issuing_server, monkeypatch, settled_receipt):
