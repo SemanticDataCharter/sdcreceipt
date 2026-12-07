@@ -1,5 +1,5 @@
 {
-  "version": "1.3",
+  "version": "1.4",
   "vectors": [
     {
       "name": "valid-settled",
@@ -403,6 +403,41 @@
       "cluster": "eid1kx2nx04u3okbo18vqrks",
       "expect": "refused",
       "description": "A term with neither a value nor an Exceptional Value. Refused rather than hashed as nothing."
+    },
+    {
+      "name": "mixed-content",
+      "file": "conditions/mixed-content.xml",
+      "cluster": "eid1kx2nx04u3okbo18vqrks",
+      "expect": "refused",
+      "description": "Text beside the escrow's value element (mixed content). Refused: which text is the term is not for the tool to choose."
+    },
+    {
+      "name": "foreign-namespace-value",
+      "file": "conditions/foreign-namespace-value.xml",
+      "cluster": "eid1kx2nx04u3okbo18vqrks",
+      "expect": "refused",
+      "description": "The escrow's value element in another namespace. Refused: a value element has no namespace, and matching on the local name alone would read an element the model does not define."
+    },
+    {
+      "name": "value-twice",
+      "file": "conditions/value-twice.xml",
+      "cluster": "eid1kx2nx04u3okbo18vqrks",
+      "expect": "refused",
+      "description": "The escrow's value element given twice. Refused: keeping the first or the last would give two hashes."
+    },
+    {
+      "name": "element-inside-value",
+      "file": "conditions/element-inside-value.xml",
+      "cluster": "eid1kx2nx04u3okbo18vqrks",
+      "expect": "refused",
+      "description": "An element inside the escrow's value. Refused: a value is text, and reading only part of it would hash a term the parties did not write."
+    },
+    {
+      "name": "value-beside-members",
+      "file": "conditions/value-beside-members.xml",
+      "cluster": "eid1kx2nx04u3okbo18vqrks",
+      "expect": "refused",
+      "description": "A value beside nested members. Refused: a member is a value or a cluster, and projecting it as a cluster would drop the value from the hash."
     }
   ]
 }

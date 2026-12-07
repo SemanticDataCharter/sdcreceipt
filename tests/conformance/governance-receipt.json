@@ -17,5 +17,8 @@
   ],
   "errors": [],
   "context_hash": "",
+  "table_id": "",
+  "table_version": "",
+  "table_hash": "",
   "canonicalization": "rfc8785"
 }

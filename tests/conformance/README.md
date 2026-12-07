@@ -1,4 +1,4 @@
-# VSL conformance kit (1.3)
+# VSL conformance kit (1.4)
 
 *The issuer builds this kit and copies it here, unchanged, so anyone can check a verifier against it without an
 account. `sdcreceipt`'s own suite runs every vector, every key-document case and every condition case (`tests/test_conformance.py`).*
@@ -51,7 +51,7 @@ the difference between "my code rejected it" and "my code rejected it for the
 reason that matters," and only the second means the bug is caught.
 
 You are conformant when all 27 vectors and all 5 key-document cases (below) behave as documented, and, if
-your tool derives `condition_hash` from a Settlement Condition record, all 10 condition cases (kit 1.3, below). Our own kit build refuses
+your tool derives `condition_hash` from a Settlement Condition record, all 15 condition cases (kit 1.3 and 1.4, below). Our own kit build refuses
 to write a vector that does not, so the file you have has been held to the
 same standard.
 
@@ -170,7 +170,7 @@ key's `not_before` and `not_after`, and use them instead of `keys.json`.
 Neither addition changes the Receipt format: `previous_hash` and `timestamp` are inside `receipt_hash` in 1.0
 and 1.1.
 
-### Settlement Conditions: `conditions` (kit 1.3)
+### Settlement Conditions: `conditions` (kit 1.3, 1.4)
 
 A Receipt commits to its release condition by `condition_hash`, SHA-256 over RFC 8785 of the condition. When
 the condition is a **Settlement Condition record** (an instance of the published Settlement Condition model,
@@ -191,6 +191,8 @@ the condition is a **Settlement Condition record** (an instance of the published
   `{"ev": "<ev-name>", "value": "<value>"}`, never the Exceptional Value alone.
 - **Refuse** a DOCTYPE, a record whose root is not an SDC4 model, a cluster absent or present twice, and a leaf
   with neither a value nor an Exceptional Value.
+- **Refuse, inside a member** (kit 1.4): text beside its elements, an element from a namespace other than none or
+  SDC4, a value element given twice, a value element with elements inside it, and a value beside nested members.
 - **Validate the record against its model first.** The projection does not validate; a schema check is what
   enforces the per-kind rules (an XSD 1.1 validator; an XSD 1.0 validator ignores assertions).
 
@@ -218,8 +220,13 @@ for each case in manifest.conditions:
 | `cluster-absent` | refused | Never an empty projection. |
 | `cluster-twice` | refused | Which one was agreed is not for the tool to choose. |
 | `empty-leaf` | refused | Not hashed as nothing. |
+| `mixed-content` | refused | Which text is the term is not for the tool to choose. (1.4) |
+| `foreign-namespace-value` | refused | A value element has no namespace; the local name alone is not enough. (1.4) |
+| `value-twice` | refused | First or last would give two hashes. (1.4) |
+| `element-inside-value` | refused | Part of a value is not the term the parties wrote. (1.4) |
+| `value-beside-members` | refused | A cluster projection would drop the value from the hash. (1.4) |
 
-The issuer's build checks every case two ways: `sdcreceipt` (4.5.0 and later, `sdcreceipt condition`) projects
+The issuer's build checks every case two ways: `sdcreceipt` (4.5.0 and later, 4.7.0 for the 1.4 cases; `sdcreceipt condition`) projects
 the record, and the issuer's `compute_condition_hash` must give the same hash over that projection. These cases do
 not change when the keys are regenerated.
 
