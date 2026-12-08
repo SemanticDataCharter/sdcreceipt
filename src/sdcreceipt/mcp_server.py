@@ -94,6 +94,12 @@ _SIGNING_KEY_PATH: Path | None = None
 _SIGNING_KEY_ID: str | None = None
 _ISSUER_ENDPOINT: str | None = None
 _ISSUER_TOKEN: str | None = None
+
+#: Ceilings on the optional verify_receipt evidence. The schema is a JSON
+#: Schema a few KiB long; the payload is one governed record. Anything far
+#: larger is refused before it is parsed into a validator or hashed.
+SCHEMA_MAX_BYTES = 256 * 1024
+PAYLOAD_MAX_BYTES = 16 * 1024 * 1024
 #: The issuer's key document(s), given at start-up. sign_trigger checks a
 #: Receipt against these before signing, and is offered only when they are set.
 _ISSUER_KEYS: KeySet | None = None
@@ -103,11 +109,18 @@ TOOLS = [
     {
         "name": "verify_receipt",
         "description": (
-            "Verify a VSL Settlement Receipt. Runs every check and reports all "
-            "of them, including the ones that passed, rather than stopping at "
-            "the first failure. Requires no network and no account: the issuer "
-            "key document is supplied by the caller. Use this to decide whether "
-            "a Receipt you were sent is trustworthy before acting on it."
+            "Verify a VSL Settlement Receipt. Reports every check it runs, "
+            "including the ones that passed, rather than stopping at the first "
+            "failure. Which checks run depends on the evidence supplied: the "
+            "schema check needs `schema`, the payload_hash check needs "
+            "`payload`, the trigger check needs `party_keys`, the governance "
+            "binding needs `governance_receipt`, and the chain needs `chain`. "
+            "Each is optional, and the result names the ones that did not run "
+            "(schema_checked, payload_checked, trigger_signatures_checked, "
+            "governance_checked, chain_checked), so an unrun check is never "
+            "read as a passed one. Requires no network and no account: the "
+            "issuer key document is supplied by the caller. Use this to decide "
+            "whether a Receipt you were sent is trustworthy before acting on it."
         ),
         "inputSchema": {
             "type": "object",
@@ -138,6 +151,31 @@ TOOLS = [
                 "governance_receipt": {
                     "type": "object",
                     "description": "Optional. The governance Receipt, if held.",
+                },
+                "schema": {
+                    "type": "object",
+                    "description": (
+                        "Optional. The published Settlement Receipt JSON Schema for "
+                        "the Receipt's version (settlement-receipt-<version>.schema.json), "
+                        "as JSON. When given, the Receipt's shape is checked against it "
+                        "first, as the CLI's --schema does. Use the published schema from a "
+                        "source you trust, never one that came with the Receipt or from its "
+                        "sender: a loose schema such as {} passes this check, so the check is "
+                        "only as good as where the schema came from. Never fetched: references "
+                        f"are not resolved over the network. At most {SCHEMA_MAX_BYTES // 1024} KiB."
+                    ),
+                },
+                "payload": {
+                    "type": "string",
+                    "description": (
+                        "Optional. The payload the Receipt settled (the SDC4 XML "
+                        "instance), as text. It is hashed as its UTF-8 bytes, exactly "
+                        "as given, and compared with payload_hash, as the CLI's "
+                        "--payload does with the file's bytes. Pass the text unchanged: "
+                        "a re-indented or re-encoded copy hashes differently. A payload "
+                        "that is not UTF-8 cannot be passed this way; use the CLI. "
+                        f"At most {PAYLOAD_MAX_BYTES // (1024 * 1024)} MiB."
+                    ),
                 },
                 "chain": {
                     "type": "array",
@@ -294,10 +332,15 @@ def _handle_verify_receipt(args: dict[str, Any]) -> Any:
             "One key has one role; refusing to guess which."
         )
 
+    governance_receipt = _require_object(args, "governance_receipt", optional=True)
+    schema = _schema(args)
+    payload = _payload(args)
     evidence = dict(
         issuer_keys=issuer_keys,
         party_keys=party_keys,
-        governance_receipt=_require_object(args, "governance_receipt", optional=True),
+        governance_receipt=governance_receipt,
+        schema=schema,
+        payload=payload,
     )
     chain = _chain(args)
     if chain is None:
@@ -314,8 +357,59 @@ def _handle_verify_receipt(args: dict[str, Any]) -> Any:
         "failures": [c.name for c in result.failures],
         # Named so a reader cannot mistake an unrun check for a passed one.
         "trigger_signatures_checked": party_keys is not None,
+        "schema_checked": schema is not None,
+        "payload_checked": payload is not None,
+        "governance_checked": governance_receipt is not None,
         "chain_checked": chain is not None,
     }
+
+
+def _schema(args: dict[str, Any]) -> dict[str, Any] | None:
+    """
+    The published Receipt JSON Schema, or None when none was given.
+
+    ★ Checked here as an argument before ``verify()`` builds a validator from
+    it: a schema that is not a valid JSON Schema is the caller's mistake and
+    gets a sentence, not an exception from inside the validator. jsonschema's
+    ``referencing`` does not retrieve remote references, so a ``$ref`` to a
+    URL cannot make this tool reach the network.
+    """
+    schema = _require_object(args, "schema", optional=True)
+    if schema is None:
+        return None
+    size = len(json.dumps(schema, ensure_ascii=False).encode("utf-8"))
+    if size > SCHEMA_MAX_BYTES:
+        raise PartyError(f"`schema` is {size} bytes; at most {SCHEMA_MAX_BYTES} are read.")
+    try:
+        import jsonschema
+    except ImportError:
+        return schema  # verify() records the schema check as failed and says why
+    try:
+        jsonschema.Draft202012Validator.check_schema(schema)
+    except jsonschema.exceptions.SchemaError as exc:
+        raise PartyError(f"`schema` is not a valid JSON Schema: {exc.message}") from None
+    return schema
+
+
+def _payload(args: dict[str, Any]) -> bytes | None:
+    """
+    The payload as the bytes payload_hash commits to, or None when not given.
+
+    The CLI reads ``--payload`` as raw bytes; a JSON argument can only carry
+    text, so the text is taken to be the UTF-8 the payload was written in.
+    """
+    value = args.get("payload")
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise PartyError("`payload` must be the payload as a string of text.")
+    try:
+        data = value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise PartyError("`payload` is not valid Unicode text (it holds a lone surrogate).") from None
+    if len(data) > PAYLOAD_MAX_BYTES:
+        raise PartyError(f"`payload` is {len(data)} bytes; at most {PAYLOAD_MAX_BYTES} are read.")
+    return data
 
 
 def _party_keys(value: Any) -> KeySet | None:

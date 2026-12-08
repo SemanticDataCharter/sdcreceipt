@@ -421,6 +421,7 @@ def verify(
     if schema is not None:
         try:
             import jsonschema
+            from referencing.exceptions import Unresolvable
         except ImportError:
             # The caller asked for a check that cannot run. Recording it as a
             # failure rather than skipping it: a verifier that quietly omits a
@@ -435,10 +436,28 @@ def verify(
             )
             return result
 
-        errors = sorted(
-            jsonschema.Draft202012Validator(schema).iter_errors(receipt),
-            key=lambda e: list(e.absolute_path),
-        )
+        try:
+            jsonschema.Draft202012Validator.check_schema(schema)
+        except jsonschema.exceptions.SchemaError as exc:
+            # Not a valid JSON Schema (an invalid `pattern` regex, a wrong
+            # keyword type). Building a validator from it can raise partway
+            # through, or quietly skip the broken keyword, so it is not used.
+            result.record("schema", False, f"cannot check: not a valid JSON Schema ({exc.message})")
+            return result
+        try:
+            errors = sorted(
+                jsonschema.Draft202012Validator(schema).iter_errors(receipt),
+                key=lambda e: list(e.absolute_path),
+            )
+        except re.error as exc:
+            result.record("schema", False, f"cannot check: the schema holds a pattern that is not a valid regular expression ({exc})")
+            return result
+        except Unresolvable as exc:
+            # A $ref this schema cannot resolve locally. Nothing is fetched to
+            # resolve it, so the check could not run: recorded as failed, for
+            # the same reason as a missing jsonschema above.
+            result.record("schema", False, f"cannot check: the schema has a reference that is not resolved ({exc})")
+            return result
         result.record(
             "schema",
             not errors,
