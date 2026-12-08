@@ -172,3 +172,23 @@ def test_a_repeated_key_inside_the_schema_is_refused_at_parse(monkeypatch, capsy
     mcp_server.run_stdio()
     response = json.loads(capsys.readouterr().out)
     assert response["error"]["code"] == -32700 and "duplicate object key" in response["error"]["message"]
+
+
+@pytest.mark.parametrize("schema", [
+    {"properties": {"receipt_id": {"pattern": "("}}},
+    {"patternProperties": {"[": {}}},
+], ids=["invalid-pattern", "invalid-pattern-property"])
+def test_the_cli_fails_the_schema_check_on_an_invalid_schema(schema, tmp_path, capsys):
+    """An invalid regex in a schema fails the check with a reason, rather than raising or being skipped."""
+    path = tmp_path / "schema.json"
+    path.write_text(json.dumps(schema))
+    rc = cli.main(["verify", str(KIT / "valid-settled.json"), "--issuer-keys", str(DOCS / "issuer.json"),
+                   "--schema", str(path)])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "FAIL" in out and "schema" in out and "not a valid JSON Schema" in out
+
+
+def test_the_schema_description_says_where_the_schema_must_come_from():
+    description = mcp_server.TOOLS[0]["inputSchema"]["properties"]["schema"]["description"]
+    assert "source you trust" in description and "never one that came with the Receipt" in description

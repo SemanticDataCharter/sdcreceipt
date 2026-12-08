@@ -17,7 +17,10 @@ reference model (see README, Versioning).
 ### Changed
 - The `verify_receipt` description says which checks need which evidence, instead of saying every check runs.
 - A schema `$ref` that cannot be resolved locally fails the schema check with a reason; nothing is fetched to
-  resolve it.
+  resolve it. So does a schema that is not a valid JSON Schema (an invalid `pattern`, for one), in the CLI as over
+  MCP, instead of stopping with an exception.
+- The `schema` argument's description and the README say to take the schema from a trusted source, never from the
+  Receipt's sender.
 
 ## [4.7.0] - 2026-12-07
 

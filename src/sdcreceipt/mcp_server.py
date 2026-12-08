@@ -158,7 +158,10 @@ TOOLS = [
                         "Optional. The published Settlement Receipt JSON Schema for "
                         "the Receipt's version (settlement-receipt-<version>.schema.json), "
                         "as JSON. When given, the Receipt's shape is checked against it "
-                        "first, as the CLI's --schema does. Never fetched: references "
+                        "first, as the CLI's --schema does. Use the published schema from a "
+                        "source you trust, never one that came with the Receipt or from its "
+                        "sender: a loose schema such as {} passes this check, so the check is "
+                        "only as good as where the schema came from. Never fetched: references "
                         f"are not resolved over the network. At most {SCHEMA_MAX_BYTES // 1024} KiB."
                     ),
                 },

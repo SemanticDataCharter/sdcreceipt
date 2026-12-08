@@ -122,7 +122,8 @@ Tool results start with a `notice`. Text that came from the arguments or from th
 `verify_receipt` runs the same procedure as the command line, key windows included. `party_keys` takes one key
 document or an array of them, one per party, and `chain` takes the earlier Receipts you hold, as `--chain` does.
 `schema` takes the published Receipt JSON Schema and `payload` the payload as text (hashed as its UTF-8 bytes), as
-`--schema` and `--payload` do. Every piece of evidence is optional, and the result names what did not run:
+`--schema` and `--payload` do. Take the schema from a source you trust, never from the Receipt's sender: a loose
+schema such as `{}` passes the schema check, so the check is only as good as where the schema came from. Every piece of evidence is optional, and the result names what did not run:
 `schema_checked`, `payload_checked`, `trigger_signatures_checked`, `governance_checked` and `chain_checked`.
 
 Two deliberate omissions, and they are the security posture rather than an
