@@ -6,6 +6,19 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+### Added
+- MCP `verify_receipt` accepts optional `schema` (the published Receipt JSON Schema) and `payload` (the payload as
+  text, hashed as its UTF-8 bytes), passed to the same procedure as the CLI's `--schema` and `--payload`. The result
+  reports `schema_checked`, `payload_checked` and `governance_checked` beside `trigger_signatures_checked` and
+  `chain_checked`. Both are size-limited, and a schema that is not a valid JSON Schema is refused in words.
+- A test runs every conformance vector through the MCP tool and the CLI with the same evidence and requires the same
+  failing checks from both.
+
+### Changed
+- The `verify_receipt` description says which checks need which evidence, instead of saying every check runs.
+- A schema `$ref` that cannot be resolved locally fails the schema check with a reason; nothing is fetched to
+  resolve it.
+
 ## [4.7.0] - 2026-12-07
 
 A trigger is signed only for a Receipt that verifies against the issuer's key document. Stricter reading of key
