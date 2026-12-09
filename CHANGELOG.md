@@ -6,6 +6,10 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+## [4.8.0] - 2026-12-09
+
+MCP `verify_receipt` takes the same optional evidence as the CLI: the Receipt JSON Schema and the payload.
+
 ### Added
 - MCP `verify_receipt` accepts optional `schema` (the published Receipt JSON Schema) and `payload` (the payload as
   text, hashed as its UTF-8 bytes), passed to the same procedure as the CLI's `--schema` and `--payload`. The result
