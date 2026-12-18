@@ -6,6 +6,8 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-18
+
 SDCStudio 4.34.0's build and run keys.
 
 ### Added
