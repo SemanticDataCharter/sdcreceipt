@@ -66,6 +66,16 @@ and while the issuer reports the first attempt still running. Give your own with
 command again with it to get the first response; when the retries run out, the
 error names the key to run again with.
 
+**Which SDCStudio key.** Give `--token` (or `SDCRECEIPT_TOKEN`) an SDCStudio API key from
+Settings, API Keys. A **run key** (`sdcstudio_run_...`) is the one for an app that settles:
+SDCStudio refuses it on its REST settle, so `settle` sends it to the run-time settle on the
+same host (`/api/v1/runtime/settle`), where it pays within the key's limits without asking.
+A **build key** (`sdcstudio_build_...`), or an older `sdcs_...` key, settles on the REST
+endpoint. When a build key's settle costs more than the key may spend without approval,
+nothing is spent and `settle` prints the page where the person approves it; once they have,
+run the same command again with the same `--idempotency-key` and `--approval-id ID`, and it
+spends once.
+
 `verify` exits 0 only if every check passed, so it composes in a shell without
 anyone parsing output.
 
@@ -138,7 +148,9 @@ oversight (see also [SECURITY.md](SECURITY.md)):
 `settle` is available when the server is started with `--endpoint` and a token,
 and it is the only tool that reaches the network. It takes an optional
 `idempotency_key` and returns the key it used, so an agent that retries the whole
-call passes that key back and gets the same settlement. The endpoint is fixed at
+call passes that key back and gets the same settlement. A settle that waits for the
+person's approval is returned as `approval_required` with its `approval_id`; once the
+person has approved, the same call with that `approval_id` spends once. The endpoint is fixed at
 start-up exactly like the key, so a caller can never redirect where a payload
 goes. **No tool takes a URL**, and that is the invariant to keep if this ever
 grows another one.

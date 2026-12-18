@@ -68,6 +68,7 @@ from sdcreceipt.party import (
     strict_json_loads,
 )
 from sdcreceipt.issue import (
+    ApprovalRequired,
     SettleError,
     SettleRejected,
     check_idempotency_key,
@@ -275,6 +276,14 @@ TOOLS = [
                         "returns the first response. Supply your own so a retry of "
                         "this call can reuse it; generated when omitted, and returned "
                         "in the result and in any error after the retries run out."
+                    ),
+                },
+                "approval_id": {
+                    "type": "string",
+                    "description": (
+                        "Optional. Only after a settle answered approval_required and the "
+                        "person said they approved it: the approval_id it gave. Send it with "
+                        "the same arguments and the same idempotency_key; it spends once."
                     ),
                 },
             },
@@ -533,6 +542,9 @@ def _handle_settle(args: dict[str, Any]) -> Any:
     if supplied is not None and not isinstance(supplied, str):
         raise SettleError("`idempotency_key` must be a string.")
     key = check_idempotency_key(supplied) if supplied else new_idempotency_key()
+    approval_id = args.get("approval_id")
+    if approval_id is not None and not isinstance(approval_id, str):
+        raise SettleError("`approval_id` must be a string.")
 
     try:
         receipt = _settle(
@@ -545,7 +557,19 @@ def _handle_settle(args: dict[str, Any]) -> Any:
             parties=list(args["parties"]),
             previous_receipt_id=args.get("previous_receipt_id", ""),
             idempotency_key=key,
+            approval_id=approval_id or "",
         )
+    except ApprovalRequired as exc:
+        # Returned as a result, like a rejection: nothing was spent, and the
+        # caller needs the approval id and the key to settle once approved.
+        return {
+            "settled": False,
+            "approval_required": True,
+            "error": str(exc),
+            "idempotency_key": key,
+            "approval_id": exc.approval_id,
+            "estimated_cost_credits": exc.estimated_cost_credits,
+        }
     except SettleRejected as exc:
         # ★ Returned as a result rather than raised. This is the recoverable
         # failure: the caller asked for a transition that does not exist, and

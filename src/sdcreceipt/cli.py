@@ -463,6 +463,7 @@ def cmd_settle(args) -> int:
             parties=parties,
             previous_receipt_id=args.previous or "",
             idempotency_key=idempotency_key,
+            approval_id=getattr(args, "approval_id", None) or "",
         )
     except SettleRejected as exc:
         # ★ The whole reason the issuer returns this shape. Printing the status
@@ -508,6 +509,12 @@ def cmd_settle(args) -> int:
     wallet = meta.get("wallet") or {}
     if wallet.get("charged") is not None:
         print(f"charged {wallet.get('charged')}, balance {wallet.get('balance')}", file=sys.stderr)
+    elif wallet.get("charged_credits") is not None:
+        # The run-time API's answer (a run key) gives credits.
+        print(
+            f"charged {wallet.get('charged_credits')} credits, balance {wallet.get('balance_credits')} credits",
+            file=sys.stderr,
+        )
     return 0
 
 
@@ -601,6 +608,12 @@ def build_parser() -> argparse.ArgumentParser:
         dest="idempotency_key",
         help="sent as Idempotency-Key; a repeated request with the same key returns the first "
         "response (default: a new key for this run)",
+    )
+    p.add_argument(
+        "--approval-id",
+        dest="approval_id",
+        help="after the person approved a settle that waited for approval: the approval id it gave "
+        "(run with the same --idempotency-key)",
     )
     p.add_argument("--out", help="write the Receipt here instead of stdout")
     p.add_argument(
