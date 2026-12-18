@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 import time
 import uuid
 from typing import Any
@@ -44,6 +45,34 @@ _RETRY_AFTER_CAP = 30
 IN_PROGRESS_ATTEMPTS = 20
 _sleep = time.sleep
 
+#: SDCStudio's settle on its REST API, and the same settle on its run-time API. A run key
+#: (``sdcstudio_run_...``, SDCStudio 4.34.0) is refused on the REST API, so a run key given the REST
+#: settle is sent to the run-time one on the same host.
+VSL_SETTLE_PATH = "/api/v1/vsl/settle"
+RUNTIME_SETTLE_PATH = "/api/v1/runtime/settle"
+RUN_KEY_PREFIX = "sdcstudio_run_"
+
+#: The header that sends a person's approval of a spend (SDCStudio 4.34.0).
+APPROVAL_HEADER = "SDC-Approval"
+_APPROVAL_ID = re.compile(r"[A-Za-z0-9_.:@+-]{1,128}")
+
+#: The person or the issuer has ended an approval sent with the request. Nothing was spent.
+APPROVAL_ENDED = {
+    "approval_denied": "The person declined this spend. Nothing was spent. Do not ask again unless they say so.",
+    "approval_used": (
+        "That approval was used already; each one spends once. An earlier run may have gone through: "
+        "run it again with the same idempotency key and no approval id to get its response."
+    ),
+    "approval_mismatch": (
+        "The approval is not for this request with this key at this cost. Nothing was spent. "
+        "Running it again without the approval id asks the person for a new approval."
+    ),
+    "approval_expired": (
+        "The approval has expired. Nothing was spent. Running it again without the approval id asks "
+        "the person for a new approval."
+    ),
+}
+
 #: Fields the issuer requires, in the order a person is asked for them.
 REQUIRED = ("current_state", "target_state", "condition", "parties")
 
@@ -55,6 +84,129 @@ class SettleError(Exception):
         super().__init__(message)
         #: The issuer's error code when it sent one (e.g. ``idempotency_key_reused``), else "".
         self.code = code
+
+
+class ApprovalRequired(SettleError):
+    """
+    The settle costs more than the key may spend without the person's approval (403
+    ``approval_required``, SDCStudio 4.34.0), or the approval sent has not been given yet
+    (``approval_pending``). Nothing was spent.
+
+    ``approval_url`` is where the person approves it, signed in to SDCStudio. Once they have, the
+    same settle with the same idempotency key and ``approval_id`` spends once.
+    """
+
+    def __init__(self, message: str, *, code: str, approval_url: str, approval_id: str,
+                 estimated_cost_credits: int | None):
+        super().__init__(message, code=code)
+        self.approval_url = approval_url
+        self.approval_id = approval_id
+        self.estimated_cost_credits = estimated_cost_credits
+        self.pending = code == "approval_pending"
+
+
+def check_approval_id(approval_id: str) -> str:
+    """The approval id as SDCStudio gave it, checked before it is sent as a header."""
+    if not _APPROVAL_ID.fullmatch(approval_id or ""):
+        raise SettleError(
+            "The approval id must be the approval_id SDCStudio gave (1 to 128 letters, digits and _.:@+-).",
+            code="approval_id_invalid",
+        )
+    return approval_id
+
+
+def settle_target(endpoint: str, token: str) -> tuple[str, bool]:
+    """
+    Where a settle goes, and whether it is the run-time API.
+
+    A run key given SDCStudio's REST settle goes to the run-time settle on the same host, the one
+    door a run key has. Any other endpoint is used as given.
+    """
+    from urllib.parse import urlsplit, urlunsplit
+
+    parts = urlsplit(endpoint)
+    path = parts.path.rstrip("/")
+    if path.endswith(RUNTIME_SETTLE_PATH):
+        return endpoint, True
+    if token.startswith(RUN_KEY_PREFIX) and path.endswith(VSL_SETTLE_PATH):
+        runtime = path[: -len(VSL_SETTLE_PATH)] + RUNTIME_SETTLE_PATH
+        return urlunsplit((parts.scheme, parts.netloc, runtime, "", "")), True
+    return endpoint, False
+
+
+def _in(body: dict[str, Any], field: str) -> Any:
+    """A field the run-time API may have moved under ``user_text`` (text it did not write)."""
+    if field in body:
+        return body[field]
+    user_text = body.get("user_text")
+    return user_text.get(field) if isinstance(user_text, dict) else None
+
+
+def from_runtime(body: dict[str, Any]) -> dict[str, Any]:
+    """
+    The run-time API's settle answer in the envelope the REST settle gives.
+
+    The run-time API answers ``{receipt_id, decision, settleable, receipt, verification,
+    charged_credits, balance_credits, governance?, next}``; every caller here reads the REST
+    envelope ``{receipt, governance, verification, wallet}``, so it is put in that shape. The
+    Receipt itself is kept as it came: a changed byte fails verification.
+    """
+    guidance = _in(body, "governance")
+    governance = dict(guidance) if isinstance(guidance, dict) else {}
+    governance["decision"] = body.get("decision")
+    governance["settleable"] = body.get("settleable")
+    envelope: dict[str, Any] = {"receipt": body.get("receipt"), "governance": governance}
+    if body.get("verification") is not None:
+        envelope["verification"] = body["verification"]
+    if "charged_credits" in body or "balance_credits" in body:
+        envelope["wallet"] = {
+            "charged_credits": body.get("charged_credits"),
+            "balance_credits": body.get("balance_credits"),
+        }
+    if body.get("repeated"):
+        envelope["repeated"] = True
+    nxt = _in(body, "next")
+    if isinstance(nxt, str):
+        envelope["next"] = nxt
+    return envelope
+
+
+def _approval_required(parsed: dict[str, Any], code: str, endpoint: str, key: str) -> ApprovalRequired:
+    from urllib.parse import urlsplit
+
+    approval_id = parsed.get("approval_id") or parsed.get("estimate_id")
+    approval_id = approval_id if isinstance(approval_id, str) and _APPROVAL_ID.fullmatch(approval_id) else ""
+    cost = parsed.get("estimated_cost_credits")
+    cost = cost if isinstance(cost, int) and not isinstance(cost, bool) else None
+    url = parsed.get("approval_url") if isinstance(parsed.get("approval_url"), str) else ""
+    origin = "{0.scheme}://{0.netloc}".format(urlsplit(endpoint))
+    if url.startswith("/") and not url.startswith("//"):
+        url = origin + url
+
+    if code == "approval_pending":
+        what = "The person has not approved this settle yet."
+    elif cost is not None:
+        what = f"This settle costs {cost:,} credits, more than this key may spend without the person's approval."
+    else:
+        what = "This settle costs more than this key may spend without the person's approval."
+    if url and url.startswith(origin + "/") and not re.search(r"\s", url):
+        where = f"They approve it at {url}, signed in to SDCStudio."
+    elif url:
+        where = (
+            f"The issuer gave the approval page as {json.dumps(url[:300])}, which is not on {origin}; "
+            "check that address before signing in there."
+        )
+    else:
+        where = "They approve it signed in to SDCStudio."
+    then = f" Then run it again with the same idempotency key ({key})"
+    then += f" and approval id {approval_id}." if approval_id else "."
+    return ApprovalRequired(
+        f"{what} Nothing was spent. {where}{then}",
+        code=code,
+        approval_url=url,
+        approval_id=approval_id,
+        estimated_cost_credits=cost,
+    )
 
 
 def new_idempotency_key() -> str:
@@ -230,6 +382,7 @@ def settle(
     previous_receipt_id: str = "",
     timeout: int = 60,
     idempotency_key: str = "",
+    approval_id: str = "",
 ) -> dict[str, Any]:
     """
     Ask a VSL issuer to validate, govern, attest and sign one exchange.
@@ -249,6 +402,14 @@ def settle(
             request with the same key returns the first response, so a caller
             that retries the whole call passes the same key again. When empty,
             one is generated for this call.
+        approval_id: Empty unless an earlier run of this settle raised
+            `ApprovalRequired` and the person has since approved it: sent as
+            ``SDC-Approval`` with the same body and the same idempotency key, it
+            spends once.
+
+    A run key (``sdcstudio_run_...``) given SDCStudio's REST settle goes to the
+    run-time settle on the same host, and its answer is returned in the REST
+    envelope (`from_runtime`).
 
     ★ Every retry inside this call (a timeout, a dropped connection, a 5xx, a
     409 while the first attempt is still running) resends the same key and the
@@ -257,6 +418,8 @@ def settle(
 
     Raises:
         SettleRejected: The transition was refused, with what would work.
+        ApprovalRequired: The settle waits for the person's approval; nothing
+            was spent.
         SettleError: Anything else, including transport failures. ``code``
             carries the issuer's error code when it sent one.
     """
@@ -271,6 +434,8 @@ def settle(
 
     endpoint = check_endpoint(endpoint)
     key = check_idempotency_key(idempotency_key) if idempotency_key else new_idempotency_key()
+    approval = check_approval_id(approval_id) if approval_id else ""
+    endpoint, runtime = settle_target(endpoint, token)
 
     body = {
         "payload": payload,
@@ -284,9 +449,11 @@ def settle(
     data = json.dumps(body).encode("utf-8")
     headers = {
         "Content-Type": "application/json",
-        "Authorization": f"Token {token}",
+        "Authorization": f"{'Bearer' if runtime else 'Token'} {token}",
         IDEMPOTENCY_HEADER: key,
     }
+    if approval:
+        headers[APPROVAL_HEADER] = approval
 
     import urllib.error
     import urllib.request
@@ -298,7 +465,8 @@ def settle(
         request = urllib.request.Request(endpoint, data=data, headers=headers, method="POST")
         try:
             with open_without_redirects(request, timeout=timeout) as response:
-                return json.loads(response.read().decode("utf-8"))
+                answer = json.loads(response.read().decode("utf-8"))
+                return from_runtime(answer) if runtime and isinstance(answer, dict) else answer
         except urllib.error.HTTPError as exc:
             raw = exc.read().decode("utf-8", errors="replace")
             try:
@@ -307,7 +475,9 @@ def settle(
                 parsed = None
             if not isinstance(parsed, dict):
                 parsed = None
-            code = (parsed or {}).get("code") or ""
+            # The REST settle names its error in ``code``, the run-time API in ``error_type``.
+            code = (parsed or {}).get("code") or (parsed or {}).get("error_type") or ""
+            code = code if isinstance(code, str) else ""
 
             if exc.code == 409 and code == "idempotency_in_progress":
                 # The first attempt is still running at the issuer; waiting and
@@ -337,6 +507,26 @@ def settle(
                 raise SettleError(message) from exc
             if exc.code == 422 and "allowed_transitions" in parsed:
                 raise SettleRejected(parsed) from exc
+            said = _in(parsed, "said")
+            if exc.code == 422 and isinstance(said, dict) and "allowed_transitions" in said:
+                # The run-time API carries the REST refusal under `said`.
+                raise SettleRejected({**said, "error": parsed.get("error") or said.get("error"), "code": code}) from exc
+            if exc.code == 403:
+                if code in ("approval_required", "approval_pending"):
+                    raise _approval_required(parsed, code, endpoint, key) from exc
+                if code in APPROVAL_ENDED:
+                    raise SettleError(APPROVAL_ENDED[code], code=code) from exc
+                said_text = parsed.get("error") or parsed.get("detail") or raw[:400]
+                hint = ""
+                if "run key" in str(said_text) or token.startswith(RUN_KEY_PREFIX):
+                    hint = (
+                        " A run key (sdcstudio_run_...) settles on SDCStudio's run-time API, "
+                        f"{RUNTIME_SETTLE_PATH}; any other settle endpoint needs a build key."
+                    )
+                raise SettleError(
+                    f"{endpoint} refused this key: {json.dumps(str(said_text)[:400])}. Nothing was spent.{hint}",
+                    code=code,
+                ) from exc
             if exc.code == 401:
                 raise SettleError(
                     f"{endpoint} rejected the token. Issuing is the one verb here "

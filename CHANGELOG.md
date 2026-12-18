@@ -6,6 +6,27 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+## [4.9.0] - 2026-12-18
+
+SDCStudio 4.34.0's build and run keys.
+
+### Added
+- A run key (`sdcstudio_run_...`) given SDCStudio's REST settle (`/api/v1/vsl/settle`, the default endpoint) is sent
+  to the run-time settle on the same host (`/api/v1/runtime/settle`) with `Authorization: Bearer`, since SDCStudio
+  refuses a run key on its REST API. The run-time answer is returned in the REST envelope (`receipt`, `governance`,
+  `verification`, `wallet` with `charged_credits` and `balance_credits`), so `--out`, `--response`, the MCP result
+  and `split_response` work as before. A run-time refusal with the moves allowed is a `SettleRejected`, and its
+  `idempotency_in_progress` is waited out like the REST one.
+- A settle that waits for the person's approval (403 `approval_required` on a build key) raises `ApprovalRequired`
+  with the approval page, the `approval_id` and the cost; nothing is spent. `settle --approval-id ID` (and
+  `approval_id` in `settle()` and the MCP `settle` tool) sends it as `SDC-Approval` with the same body and the same
+  idempotency key, and spends once. The MCP tool returns the approval as a result, like a rejection. A denied,
+  used, mismatched or expired approval says which.
+
+### Changed
+- Any other 403 (a key past its spending limit, a run key on a custom endpoint) gives the issuer's words and says
+  nothing was spent; for a run key, where it settles.
+
 ## [4.8.0] - 2026-12-09
 
 MCP `verify_receipt` takes the same optional evidence as the CLI: the Receipt JSON Schema and the payload.
