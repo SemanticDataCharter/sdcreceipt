@@ -1,4 +1,4 @@
-# VSL conformance kit (1.4)
+# VSL conformance kit (1.5)
 
 *The issuer builds this kit and copies it here, unchanged, so anyone can check a verifier against it without an
 account. `sdcreceipt`'s own suite runs every vector, every key-document case and every condition case (`tests/test_conformance.py`).*
@@ -50,7 +50,7 @@ below).
 the difference between "my code rejected it" and "my code rejected it for the
 reason that matters," and only the second means the bug is caught.
 
-You are conformant when all 27 vectors and all 5 key-document cases (below) behave as documented, and, if
+You are conformant when all 28 vectors and all 5 key-document cases (below) behave as documented, and, if
 your tool derives `condition_hash` from a Settlement Condition record, all 15 condition cases (kit 1.3 and 1.4, below). Our own kit build refuses
 to write a vector that does not, so the file you have has been held to the
 same standard.
@@ -64,6 +64,7 @@ demonstration.
 | Vector | Expect | What it catches |
 |---|---|---|
 | `valid-settled` | valid | The happy path: signed, bound, fully triggered. |
+| `valid-settled-recovered-record` | valid | ★ The Receipt verifies and the record it describes is **not** valid: one value broke its type, and the record was kept with an Exceptional Value beside it. `validation.valid` is false and `validation.recovered` is true; the two are never both true. `expect` is about the Receipt. Do not fail it for this, and do not report the record as valid. (1.5) |
 | `valid-canonicalization-integral-float` | **valid** | ★ Your canonicalization. Contains a number RFC 8785 renders as `1`, not `1.0`. **If this is the only vector you fail, that is your bug.** |
 | `signature-der-not-p1363` | invalid | A DER signature where ES256 requires P1363 `r‖s`. The exact defect found in our XMLDSig signer. |
 | `signature-over-hex-string` | invalid | Signed over the *hex text* of `receipt_hash` rather than the 32 raw bytes. Both readings are plausible; one is correct. |
@@ -238,7 +239,7 @@ requires `10000000000000000`, and `1e-07` where it requires `1e-7`. A single
 float anywhere is enough to compute a different `receipt_hash`, and the
 failure looks exactly like tampering. Conformance vectors for canonicalization
 alone are published separately in
-[`sdcgovernance/test-`](https://github.com/SemanticDataCharter/sdcgovernance).
+[`sdcgovernance/test-vectors/`](https://github.com/SemanticDataCharter/sdcgovernance).
 
 **Trigger replay.** A trigger signs `{condition_hash, receipt_id}`, never the
 condition alone. Repeat trading relationships reuse the same release

@@ -4,13 +4,13 @@
     {
       "key_id": "https://vendor.example/.well-known/vsl-key.json",
       "alg": "ES256",
-      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEEIlp2CV4Tp9d6CUttqa1quYAPkv\nbMHqeMfl4enRqeBzzfhwWb0ELF+t9kw647h0mCL6F6ZZxiqcoUekQZ7rqA==\n-----END PUBLIC KEY-----\n",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE0MFKpQKTSuggw6kWwfpoPen6psJ+\nP6jfUMqf2FD3MlGqTarXHYfNQXhtedjLTwzVkUIezy5IjgK+xkwBfR1hQQ==\n-----END PUBLIC KEY-----\n",
       "status": "active"
     },
     {
       "key_id": "https://vendor.example/.well-known/vsl-key.json#k2",
       "alg": "ES256",
-      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE/q9uB8Nk1Fz+QhwPLue4fJjEXCWS\nDVVM+0c/jPVrjUmLweOZocBG76HPPd5OH4c+a6dfriedLwNanVf2EY4vHg==\n-----END PUBLIC KEY-----\n",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFSDzSYK/p8KffddliuishGF1scEx\nRjh1faPVDmOJHc7DrtSHAl2ZvSCZnyF4KIO1uwiE75T9vKgC76teu4hIBA==\n-----END PUBLIC KEY-----\n",
       "status": "active"
     }
   ]

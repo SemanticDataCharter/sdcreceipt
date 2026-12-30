@@ -12,15 +12,9 @@
   "validation": {
     "valid": true,
     "structural_errors": 0,
-    "semantic_errors": 1,
-    "recovered": true,
-    "ev_injections": [
-      {
-        "xpath": "/ShippingManifest/Consignment/GrossWeight",
-        "ev_type": "NI",
-        "reason": "element absent in source; ISO 21090 no-information"
-      }
-    ],
+    "semantic_errors": 0,
+    "recovered": false,
+    "ev_injections": [],
     "validator_version": "sdcvalidator 4.5.0"
   },
   "provenance_hash": "db57d562708ea0f03210d0098a5e56e5650a75c878bf6d71c3ba429a96447bb7",
@@ -43,23 +37,23 @@
     "triggers": [
       {
         "key_id": "https://vendor.example/.well-known/vsl-key.json",
-        "signature": "HlqnxDTRYNtyqgGUpwgiAPokrzVTCF0w2NS9RARH1LzcJoLsUhbNxCxiQfhFyEJWEL2zDseIEM9J1PLo05J_1w",
+        "signature": "XtgsG-6s6hUhqT234tLn3N7ETa7I2KaXfGmqFwkjDo61IwIt3KgKSPlUhRsoSrqr70_Bv481sZNx-MRuQbi3wA",
         "timestamp": "2026-08-30T15:03:12Z"
       },
       {
         "key_id": "did:web:partner.example",
-        "signature": "d8XYbrJUm0tMjQUdI2VGe-kiKEE9n-BN3x-IRPEAI1U4jGlSIf8Ki33aglL_9LBdop9guwohUbdIzzLKGM--7A",
+        "signature": "3BU8vo4rTAB5DB0ocVjO7Umt3_BHiK6bMvS7akLJPwmgyincrH7rqIwKngIlal0vIEphBjTLDlDCMtnzQQHbjA",
         "timestamp": "2026-08-30T16:41:55Z"
       }
     ]
   },
   "previous_hash": null,
-  "receipt_hash": "682547b802985dd5d4dba044617a59860607430bd89128ca5d909b3407fce056",
+  "receipt_hash": "adc88b248a99610fc7020de704ca7a4ea8b76f4d4b36b650b13dfd825d0348c3",
   "signatures": [
     {
       "key_id": "sdcstudio-signing-key-v1",
       "alg": "ES256",
-      "sig": "8rv917abczNU_d1yjD5uqVCYh2TqNbN-Jwv2koM3TtL_QZGlhFP693_3GZyZsAI57nPKUIN5JcKxb-U48s9pAw"
+      "sig": "k7pvUdd5Z_Lp1srfb9n-qQM0cmiziqfVP076FaSuvY0GeXow4gXWhfl0wFN9qbVnZWxRE2nyVCXP7wpJwWrpJg"
     }
   ]
 }
