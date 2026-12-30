@@ -6,6 +6,12 @@ reference model (see README, Versioning).
 
 ## [Unreleased]
 
+### Changed
+- The conformance kit is now 1.5, from SDCStudio. Its ordinary Receipts record a valid payload; until now they said
+  both `valid` and `recovered`, which an issuer never writes, because a recovered record is not valid. A new vector,
+  `valid-settled-recovered-record`, is a Receipt that verifies for a record that is not valid. Twenty-eight vectors.
+  The Receipt format, the schemas and this tool's behavior do not change.
+
 ## [4.9.0] - 2026-12-18
 
 SDCStudio 4.34.0's build and run keys.

@@ -1,11 +1,17 @@
 {
-  "version": "1.4",
+  "version": "1.5",
   "vectors": [
     {
       "name": "valid-settled",
       "file": "valid-settled.json",
       "expect": "valid",
       "description": "A complete, signed, fully triggered Receipt."
+    },
+    {
+      "name": "valid-settled-recovered-record",
+      "file": "valid-settled-recovered-record.json",
+      "expect": "valid",
+      "description": "The Receipt verifies; the record it describes is not valid. One value broke its type, and the record was kept with an Exceptional Value beside it: validation.valid is false and validation.recovered is true. Verifying a Receipt establishes what the issuer recorded, so do not fail it for this, and do not report the record as valid."
     },
     {
       "name": "valid-canonicalization-integral-float",
@@ -135,7 +141,7 @@
       "file": "chain-broken-link.json",
       "expect": "invalid",
       "description": "The tip's previous_hash names a Receipt other than the one held. The held middle is left over, so the join fails on previous_hash rather than on a missing link.",
-      "breaks": "chain.link[1 9ba93bea\u2026] previous_hash",
+      "breaks": "chain.link[1 c26bf490\u2026] previous_hash",
       "chain": [
         "chain/head.json",
         "chain/middle.json"
@@ -146,7 +152,7 @@
       "file": "chain-earlier-link-tampered.json",
       "expect": "invalid",
       "description": "The middle Receipt was edited after signing. The tip alone verifies, and a verifier that indexes held Receipts by their recorded receipt_hash would accept the chain. Indexed by recomputed hash, nothing matches; the Receipt that claims the place is examined and fails its own receipt_hash.",
-      "breaks": "chain.link[1 17c7a623\u2026] receipt_hash",
+      "breaks": "chain.link[1 5e6d2629\u2026] receipt_hash",
       "chain": [
         "chain/head.json",
         "chain/middle-tampered.json"
@@ -157,7 +163,7 @@
       "file": "chain-link-not-held.json",
       "expect": "invalid",
       "description": "A chain is asked for and the earlier Receipt is not held. The chain cannot be established, which is a failure, not a pass on the tip alone. The chain list is empty, not absent.",
-      "breaks": "chain.link[1 17c7a623\u2026]",
+      "breaks": "chain.link[1 5e6d2629\u2026]",
       "chain": []
     },
     {
@@ -165,7 +171,7 @@
       "file": "chain-out-of-order.json",
       "expect": "invalid",
       "description": "The earlier link's signed timestamp is after the tip's. Every link verifies and every hash joins; only the order is wrong.",
-      "breaks": "chain.link[1 5c769675\u2026] timestamp",
+      "breaks": "chain.link[1 033de566\u2026] timestamp",
       "chain": [
         "chain/head.json",
         "chain/middle-late.json"
@@ -176,7 +182,7 @@
       "file": "chain-two-documents-one-hash.json",
       "expect": "invalid",
       "description": "Two different documents hash to the value the tip names: the same middle with its triggers in another order and time, which the hash excludes. A chain cannot say which is the Receipt, so it refuses rather than picks.",
-      "breaks": "chain.link[1 17c7a623\u2026]",
+      "breaks": "chain.link[1 5e6d2629\u2026]",
       "chain": [
         "chain/head.json",
         "chain/middle.json",

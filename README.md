@@ -328,7 +328,7 @@ and the Receipt does not verify. Before 4.2.1 it passed on a comparison of
 `tests/conformance/` ships the issuer's published vectors, and the suite runs
 this implementation against them.
 
-Kit 1.2: twenty-seven vectors and five key-document cases. Seventeen check one Receipt, at 1.0 or 1.1 (each
+Kit 1.5: twenty-eight vectors and five key-document cases. Eighteen check one Receipt, at 1.0 or 1.1 (each
 against the schema its own `version` names); six check chains, with the held earlier Receipts the vector lists;
 four check key windows, with published key documents. The chain and window vectors also run through the command
 line and the MCP tool. **Every invalid one encodes a defect that was actually made**,

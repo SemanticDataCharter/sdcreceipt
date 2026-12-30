@@ -111,7 +111,7 @@ def test_the_mcp_tool_reports_the_same_failing_checks_as_the_cli(entry, tmp_path
 
 
 def test_every_vector_is_covered():
-    assert len(MANIFEST["vectors"]) == 27
+    assert len(MANIFEST["vectors"]) == 28
 
 
 def _call(args):

@@ -4,7 +4,7 @@
     {
       "key_id": "did:web:partner.example",
       "alg": "ES256",
-      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4gtr2327D7VzhzoZH538wl/lW0tP\nYOcAHWqwxWYbaWb8+b/NqRgHncZEsuWSsKgFWiEQ/guCEWVJ+V2R56V4oQ==\n-----END PUBLIC KEY-----\n",
+      "public_key_pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEiFM47rjKpg8mnKz7mugmF+2/IQJ0\nxOPkcCpllNzo0V6/Kxrg4pFWoZ13hCcqs7gLIgVHlRfXsmRzyfWRjr/lNQ==\n-----END PUBLIC KEY-----\n",
       "status": "active"
     }
   ]
